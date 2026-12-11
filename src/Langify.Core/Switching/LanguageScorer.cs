@@ -135,7 +135,7 @@ public sealed class LanguageScorer
         return score;
     }
 
-    public bool ShouldSwitchByScore(string word, InputLanguage currentLang, out string converted, out InputLanguage targetLang)
+    public bool ShouldSwitchByScore(string word, InputLanguage currentLang, out string converted, out InputLanguage targetLang, double minMargin = 3.2)
     {
         converted = word;
         targetLang = currentLang;
@@ -146,7 +146,7 @@ public sealed class LanguageScorer
             string candidate = LayoutMapper.ConvertEnToRu(word);
             double curScore = ScoreEnglish(word);
             double candScore = ScoreRussian(candidate);
-            if (candScore - curScore >= 3.2 && candScore > 0)
+            if (candScore - curScore >= minMargin && candScore > 0)
             {
                 converted = candidate;
                 targetLang = InputLanguage.Russian;
@@ -158,7 +158,7 @@ public sealed class LanguageScorer
             string candidate = LayoutMapper.ConvertRuToEn(word);
             double curScore = ScoreRussian(word);
             double candScore = ScoreEnglish(candidate);
-            if (candScore - curScore >= 3.2 && candScore > 0)
+            if (candScore - curScore >= minMargin && candScore > 0)
             {
                 converted = candidate;
                 targetLang = InputLanguage.English;

@@ -15,9 +15,25 @@ public sealed record SwitchDecision(
 public sealed class SwitchEngine
 {
     private readonly List<SwitchRule> _userRules = new();
-    private readonly List<SwitchRule> _builtInExceptions = new();
-    private readonly List<SwitchRule> _builtInSwitchRules = new();
+
+    // O(1) indexes for built-in rules & triggers
+    private readonly HashSet<string> _exactExceptions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _exactExceptionsCS = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _exceptionPrefixes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<SwitchRule> _patternExceptions = new();
+
+    private readonly List<SwitchRule> _immediateRules = new();
+    private readonly HashSet<string> _beginSwitch = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _beginSwitchCS = new(StringComparer.Ordinal);
     private readonly HashSet<string> _plainTriggers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _plainSwitchCS = new(StringComparer.Ordinal);
+    private readonly List<SwitchRule> _complexSwitchRules = new();
+
+    private int _minTriggerLen = 2;
+    private int _maxTriggerLen = 6;
+    private int _minBeginLen = 2;
+    private int _maxBeginLen = 8;
+
     private readonly LanguageScorer _scorer = new();
 
     private static readonly Regex DigitsOrPunctOnly = new(@"^[\d\p{P}\p{S}\s]+$", RegexOptions.Compiled);
@@ -30,13 +46,28 @@ public sealed class SwitchEngine
     }
 
     public IReadOnlyList<SwitchRule> UserRules => _userRules;
-    public int BuiltInRuleCount => _builtInExceptions.Count + _builtInSwitchRules.Count + _plainTriggers.Count;
+
+    public int BuiltInRuleCount =>
+        _exactExceptions.Count + _exactExceptionsCS.Count + _patternExceptions.Count +
+        _immediateRules.Count + _beginSwitch.Count + _beginSwitchCS.Count +
+        _plainTriggers.Count + _plainSwitchCS.Count + _complexSwitchRules.Count;
 
     public void LoadBuiltInData(string dataDirectory)
     {
-        _builtInExceptions.Clear();
-        _builtInSwitchRules.Clear();
+        _exactExceptions.Clear();
+        _exactExceptionsCS.Clear();
+        _exceptionPrefixes.Clear();
+        _patternExceptions.Clear();
+        _immediateRules.Clear();
+        _beginSwitch.Clear();
+        _beginSwitchCS.Clear();
         _plainTriggers.Clear();
+        _plainSwitchCS.Clear();
+        _complexSwitchRules.Clear();
+        _minTriggerLen = 2;
+        _maxTriggerLen = 6;
+        _minBeginLen = 2;
+        _maxBeginLen = 8;
 
         string rulesPath = Path.Combine(dataDirectory, "rules.dat");
         if (File.Exists(rulesPath))
@@ -48,12 +79,11 @@ public sealed class SwitchEngine
             foreach (var line in File.ReadAllLines(triggersPath, Encoding.UTF8))
             {
                 var trimmed = line.Trim();
-                if (!string.IsNullOrEmpty(trimmed) && !trimmed.StartsWith("#"))
-                    _plainTriggers.Add(trimmed);
+                if (!string.IsNullOrEmpty(trimmed) && !trimmed.StartsWith('#'))
+                    AddPlainTrigger(trimmed);
             }
         }
 
-        // Optional: if user placed an original Punto Switcher ps.dat in dataDirectory, load it cleanly too
         string psDatPath = Path.Combine(dataDirectory, "ps.dat");
         if (File.Exists(psDatPath))
             LoadPuntoPsDat(psDatPath);
@@ -82,25 +112,19 @@ public sealed class SwitchEngine
         {
             if (string.IsNullOrWhiteSpace(rawLine)) continue;
             string line = rawLine.TrimEnd('\r', '\n');
-            if (line.StartsWith("PSVersion=", StringComparison.OrdinalIgnoreCase) || line.StartsWith("#"))
+            if (line.StartsWith("PSVersion=", StringComparison.OrdinalIgnoreCase) || line.StartsWith('#'))
                 continue;
 
-            if (line.StartsWith("_"))
+            if (line.StartsWith('_'))
             {
                 int sp = line.IndexOf(' ');
                 if (sp <= 1 || sp == line.Length - 1) continue;
                 string flags = line[1..sp];
                 string pattern = line[(sp + 1)..];
 
-                if (flags.Contains('D')) // _PD single letters -> exception exact
+                if (flags.Contains('D'))
                 {
-                    _builtInExceptions.Add(new SwitchRule
-                    {
-                        Pattern = pattern,
-                        MatchType = RuleMatchType.Exact,
-                        CaseSensitive = flags.Contains('C'),
-                        Action = RuleAction.DoNotSwitch
-                    });
+                    _exactExceptions.Add(pattern);
                     continue;
                 }
 
@@ -127,14 +151,61 @@ public sealed class SwitchEngine
                     Immediate = immediate
                 };
 
-                if (isException) _builtInExceptions.Add(rule);
-                else _builtInSwitchRules.Add(rule);
+                if (isException)
+                {
+                    if (matchType == RuleMatchType.Exact)
+                    {
+                        if (caseSens) _exactExceptionsCS.Add(pattern);
+                        else _exactExceptions.Add(pattern);
+                        IndexExceptionPrefixes(pattern);
+                    }
+                    else
+                    {
+                        _patternExceptions.Add(rule);
+                        if (matchType == RuleMatchType.StartsWith)
+                            IndexExceptionPrefixes(pattern);
+                    }
+                }
+                else if (immediate)
+                {
+                    _immediateRules.Add(rule);
+                }
+                else if (matchType == RuleMatchType.StartsWith)
+                {
+                    if (caseSens) _beginSwitchCS.Add(pattern);
+                    else _beginSwitch.Add(pattern);
+                    _minBeginLen = Math.Min(_minBeginLen, pattern.Length);
+                    _maxBeginLen = Math.Max(_maxBeginLen, pattern.Length);
+                }
+                else if (matchType == RuleMatchType.Contains)
+                {
+                    if (caseSens) _plainSwitchCS.Add(pattern);
+                    else AddPlainTrigger(pattern);
+                }
+                else
+                {
+                    _complexSwitchRules.Add(rule);
+                }
             }
             else
             {
-                _plainTriggers.Add(line);
+                AddPlainTrigger(line);
             }
         }
+    }
+
+    private void AddPlainTrigger(string trigger)
+    {
+        if (string.IsNullOrEmpty(trigger)) return;
+        _plainTriggers.Add(trigger);
+        if (trigger.Length < _minTriggerLen) _minTriggerLen = trigger.Length;
+        if (trigger.Length > _maxTriggerLen) _maxTriggerLen = trigger.Length;
+    }
+
+    private void IndexExceptionPrefixes(string pattern)
+    {
+        for (int len = 2; len <= pattern.Length; len++)
+            _exceptionPrefixes.Add(pattern[..len]);
     }
 
     public void LoadUserRules(string userDicPath)
@@ -200,11 +271,9 @@ public sealed class SwitchEngine
         if (ValidUrlLike.IsMatch(word) || ValidEmailLike.IsMatch(word))
             return NoSwitch();
 
-        // Don't switch all-caps acronyms when DontConvertCapitals is active (unless single word typed completely wrong like GHBDTN? Wait: Punto's DontConvertCapitals skips abbreviations like IBM, NASA, URL, HTTP, СССР)
         if (dontConvertCapitals && IsAllCapsAbbreviation(word))
             return NoSwitch();
 
-        // Password heuristic: mixed digits + uppercase + lowercase + special chars with no clear word pattern
         if (detectPasswords && LooksLikePassword(word))
             return NoSwitch();
 
@@ -215,46 +284,91 @@ public sealed class SwitchEngine
             {
                 if (rule.Action == RuleAction.DoNotSwitch)
                     return NoSwitch("UserException");
-                return BuildSwitch(word, currentLang, "UserRule");
+                if (isWordBoundary || rule.MatchType != RuleMatchType.Exact)
+                    return BuildSwitch(word, currentLang, "UserRule");
             }
         }
 
-        // 2. Built-in DoNotSwitch exceptions
-        foreach (var ex in _builtInExceptions)
+        // 2. Built-in exceptions (fast O(1) checks first)
+        if (_exactExceptions.Contains(word) || _exactExceptionsCS.Contains(word))
+            return NoSwitch("BuiltInException");
+
+        foreach (var ex in _patternExceptions)
         {
             if (ex.Matches(word))
                 return NoSwitch("BuiltInException");
         }
 
-        // 3. Immediate triggers (work even before space, e.g. "ццц" -> "www", "реез" -> "http", ".exe" in RU)
-        foreach (var rule in _builtInSwitchRules)
+        // Wait if user is mid-word typing a known exception (e.g. "#ifdef", "bdsm", "dlya")
+        if (!isWordBoundary && _exceptionPrefixes.Contains(word))
+            return NoSwitch("ExceptionPrefix");
+
+        // 3. Immediate rules (_A)
+        foreach (var rule in _immediateRules)
         {
-            if (rule.Immediate && rule.Matches(word))
+            if (rule.Matches(word))
                 return BuildSwitch(word, currentLang, "ImmediateRule");
         }
 
-        if (!isWordBoundary)
-            return NoSwitch();
-
-        // 4. Built-in Switch rules (StartsWith / Exact / Contains)
-        foreach (var rule in _builtInSwitchRules)
+        // 4. Begin-of-word rules (_B) — active both mid-word (len >= 2) and at word boundary
+        if (word.Length >= _minBeginLen)
         {
-            if (!rule.Immediate && rule.Matches(word))
-                return BuildSwitch(word, currentLang, "BuiltInRule");
-        }
-
-        // 5. Plain substring n-gram triggers
-        if (word.Length >= 2)
-        {
-            foreach (var trig in _plainTriggers)
+            int maxP = Math.Min(word.Length, _maxBeginLen);
+            for (int len = _minBeginLen; len <= maxP; len++)
             {
-                if (word.Contains(trig, StringComparison.OrdinalIgnoreCase))
-                    return BuildSwitch(word, currentLang, $"Trigger:{trig}");
+                string prefix = word[..len];
+                if (_beginSwitch.Contains(prefix) || _beginSwitchCS.Contains(prefix))
+                    return BuildSwitch(word, currentLang, $"Begin:{prefix}");
             }
         }
 
-        // 6. Phonotactic n-gram scorer fallback
-        if (_scorer.ShouldSwitchByScore(word, currentLang, out string converted, out InputLanguage targetLang))
+        // 5. Instant n-gram triggers (O(1) substring scan for 2..maxTriggerLen)
+        if (word.Length >= _minTriggerLen)
+        {
+            int maxLen = Math.Min(word.Length, _maxTriggerLen);
+            if (!isWordBoundary)
+            {
+                // Mid-word: check suffixes ending at the newly typed character first for O(maxLen) speed
+                for (int len = _minTriggerLen; len <= maxLen; len++)
+                {
+                    string sub = word[^len..];
+                    if (_plainTriggers.Contains(sub) || _plainSwitchCS.Contains(sub))
+                        return BuildSwitch(word, currentLang, $"Trigger:{sub}");
+                }
+            }
+            else
+            {
+                for (int i = 0; i <= word.Length - _minTriggerLen; i++)
+                {
+                    int limit = Math.Min(maxLen, word.Length - i);
+                    for (int len = _minTriggerLen; len <= limit; len++)
+                    {
+                        string sub = word.Substring(i, len);
+                        if (_plainTriggers.Contains(sub) || _plainSwitchCS.Contains(sub))
+                            return BuildSwitch(word, currentLang, $"Trigger:{sub}");
+                    }
+                }
+            }
+        }
+
+        if (isWordBoundary)
+        {
+            foreach (var rule in _complexSwitchRules)
+            {
+                if (rule.Matches(word))
+                    return BuildSwitch(word, currentLang, "BuiltInRule");
+            }
+        }
+
+        // 6. Phonotactic scorer (strict mid-word threshold at len >= 4, standard at word boundary)
+        if (!isWordBoundary)
+        {
+            if (word.Length >= 4 && _scorer.ShouldSwitchByScore(word, currentLang, out string convMid, out InputLanguage tgtMid, minMargin: 5.5))
+                return new SwitchDecision(true, convMid, tgtMid, "LanguageScorerMid");
+            return NoSwitch();
+        }
+
+        if (_scorer.ShouldSwitchByScore(word, currentLang, out string converted, out InputLanguage targetLang, minMargin: 3.2))
             return new SwitchDecision(true, converted, targetLang, "LanguageScorer");
 
         return NoSwitch();

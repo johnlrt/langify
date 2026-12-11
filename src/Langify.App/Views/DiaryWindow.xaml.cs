@@ -20,6 +20,9 @@ public partial class DiaryWindow : Window
 
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Save, (_, _) => OnSaveAsClick(this, new RoutedEventArgs())));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Find, (_, _) => SearchBox.Focus()));
+        CommandBindings.Add(new CommandBinding(NavigationCommands.PreviousPage, (_, _) => OnPrevDateClick(this, new RoutedEventArgs())));
+        CommandBindings.Add(new CommandBinding(NavigationCommands.NextPage, (_, _) => OnNextDateClick(this, new RoutedEventArgs())));
+        CommandBindings.Add(new CommandBinding(NavigationCommands.BrowseHome, (_, _) => FromDatePicker.Focus()));
         CommandBindings.Add(new CommandBinding(NavigationCommands.Refresh, (_, _) => RenderEntries()));
 
         Loaded += OnLoaded;
@@ -176,4 +179,14 @@ public partial class DiaryWindow : Window
     }
 
     private void OnExitClick(object sender, RoutedEventArgs e) => Close();
+
+    private void OnFocusPeriodClick(object sender, RoutedEventArgs e) => FromDatePicker.Focus();
+
+    private void OnToggleViewBars(object sender, RoutedEventArgs e)
+    {
+        MainToolBarTray.Visibility = MenuToolbar.IsChecked ? Visibility.Visible : Visibility.Collapsed;
+        MainStatusBar.Visibility = MenuStatusBar.IsChecked ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnAboutClick(object sender, RoutedEventArgs e) => new AboutWindow { Owner = this }.ShowDialog();
 }

@@ -8,6 +8,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>Assets\Langify.ico</ApplicationIcon>
     <LangVersion>latest</LangVersion>
     <AssemblyName>Langify</AssemblyName>
   </PropertyGroup>

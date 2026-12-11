@@ -22,20 +22,19 @@ public sealed class KeyboardHookService : IDisposable
     private readonly Func<AppSettings> _getSettings;
     private readonly Func<bool> _isInjecting;
     private readonly Func<HotkeyModifiers, int, bool> _tryHandleHotkey;
+    private readonly Func<KeyTypedArgs, bool> _tryProcessKeySync;
 
     private NativeMethods.LowLevelHookProc? _kbdProc;
     private NativeMethods.LowLevelHookProc? _mouseProc;
     private IntPtr _kbdHookId = IntPtr.Zero;
     private IntPtr _mouseHookId = IntPtr.Zero;
 
-    // Track single-key modifier press (e.g. Right Ctrl alone switches layout only if no other key pressed before release)
     private uint _pendingModifierVk;
     private bool _modifierDirtied;
 
     private DateTime _lastMouseClickUtc = DateTime.MinValue;
     private NativeMethods.POINT _lastMousePt;
 
-    public event Action<KeyTypedArgs>? KeyTyped;
     public event Action<LayoutSwitchKeyMode, uint>? SingleKeySwitchTriggered;
     public event Action? MouseClicked;
     public event Action? DoubleClickDetected;
@@ -46,12 +45,14 @@ public sealed class KeyboardHookService : IDisposable
         Dispatcher dispatcher,
         Func<AppSettings> getSettings,
         Func<bool> isInjecting,
-        Func<HotkeyModifiers, int, bool> tryHandleHotkey)
+        Func<HotkeyModifiers, int, bool> tryHandleHotkey,
+        Func<KeyTypedArgs, bool> tryProcessKeySync)
     {
         _dispatcher = dispatcher;
         _getSettings = getSettings;
         _isInjecting = isInjecting;
         _tryHandleHotkey = tryHandleHotkey;
+        _tryProcessKeySync = tryProcessKeySync;
     }
 
     public void InstallHooks()
@@ -96,20 +97,16 @@ public sealed class KeyboardHookService : IDisposable
             uint vk = kbd.vkCode;
             var settings = _getSettings();
 
-            // 1. Disable CapsLock / Scroll-as-Caps
             if (vk == NativeMethods.VK_CAPITAL && settings.DisableCapsLock)
                 return (IntPtr)1;
 
             if (vk == NativeMethods.VK_SCROLL && settings.ScrollAsCaps)
             {
                 if (isKeyDown)
-                {
                     _dispatcher.BeginInvoke(() => TextReplacementService.SendVirtualKey(NativeMethods.VK_CAPITAL));
-                }
                 return (IntPtr)1;
             }
 
-            // 2. Modifier-only layout switch tracking
             if (IsTrackableModifier(vk))
             {
                 if (isKeyDown)
@@ -152,7 +149,6 @@ public sealed class KeyboardHookService : IDisposable
                 _modifierDirtied = true;
                 var mods = GetCurrentModifiers();
 
-                // 3. Space-combo layout switch (Alt+Space, Ctrl+Space, Win+Space)
                 if (vk == NativeMethods.VK_SPACE)
                 {
                     var comboMode = MatchSpaceCombo(settings.LayoutSwitchKey, mods)
@@ -164,7 +160,6 @@ public sealed class KeyboardHookService : IDisposable
                     }
                 }
 
-                // 4. CapsLock as layout switch
                 if (vk == NativeMethods.VK_CAPITAL && mods == HotkeyModifiers.None &&
                     (settings.LayoutSwitchKey == LayoutSwitchKeyMode.CapsLock ||
                      settings.SecondaryLayoutSwitchKey == LayoutSwitchKeyMode.CapsLock))
@@ -173,18 +168,16 @@ public sealed class KeyboardHookService : IDisposable
                     return (IntPtr)1;
                 }
 
-                // 5. Intercept configured hotkeys (including Break/Pause/F12)
                 if (_tryHandleHotkey(mods, (int)vk))
                     return (IntPtr)1;
 
-                // 6. Regular typing observation (skip when Ctrl/Alt/Win held)
                 if (!mods.HasFlag(HotkeyModifiers.Control) &&
                     !mods.HasFlag(HotkeyModifiers.Alt) &&
                     !mods.HasFlag(HotkeyModifiers.Win))
                 {
                     var args = BuildKeyTypedArgs(vk, kbd.scanCode);
-                    if (args != null)
-                        _dispatcher.BeginInvoke(() => KeyTyped?.Invoke(args));
+                    if (args != null && _tryProcessKeySync(args))
+                        return (IntPtr)1; // Swallowed trigger keystroke so atomic replacement has zero race!
                 }
             }
         }
@@ -232,18 +225,22 @@ public sealed class KeyboardHookService : IDisposable
             return new KeyTypedArgs(vk, ch, false, true, false, isEnterOrTab, isSpace);
         }
 
-        IntPtr fg = NativeMethods.GetForegroundWindow();
-        uint tid = fg != IntPtr.Zero ? NativeMethods.GetWindowThreadProcessId(fg, out _) : 0;
-        IntPtr hkl = NativeMethods.GetKeyboardLayout(tid);
+        IntPtr hkl = LayoutService.GetFocusedThreadHkl();
 
+        // Build clean key-state array from live async shift & toggle CapsLock state
         byte[] kbdState = new byte[256];
-        NativeMethods.GetKeyboardState(kbdState);
-        // Ensure Shift & CapsLock state are accurate in low-level hook
-        if ((NativeMethods.GetAsyncKeyState(NativeMethods.VK_SHIFT) & 0x8000) != 0) kbdState[NativeMethods.VK_SHIFT] = 0x80;
-        if ((NativeMethods.GetKeyState(NativeMethods.VK_CAPITAL) & 0x0001) != 0) kbdState[NativeMethods.VK_CAPITAL] = 0x01;
+        if ((NativeMethods.GetAsyncKeyState(NativeMethods.VK_SHIFT) & 0x8000) != 0 ||
+            (NativeMethods.GetAsyncKeyState(NativeMethods.VK_LSHIFT) & 0x8000) != 0 ||
+            (NativeMethods.GetAsyncKeyState(NativeMethods.VK_RSHIFT) & 0x8000) != 0)
+        {
+            kbdState[NativeMethods.VK_SHIFT] = 0x80;
+        }
+        if ((NativeMethods.GetKeyState(NativeMethods.VK_CAPITAL) & 0x0001) != 0)
+            kbdState[NativeMethods.VK_CAPITAL] = 0x01;
 
         var sb = new StringBuilder(8);
-        int rc = NativeMethods.ToUnicodeEx(vk, scanCode, kbdState, sb, sb.Capacity, 0, hkl);
+        // wFlags = 0x04 preserves dead-key keyboard buffer state on Windows 10/11
+        int rc = NativeMethods.ToUnicodeEx(vk, scanCode, kbdState, sb, sb.Capacity, 0x04, hkl);
         if (rc <= 0) return null;
 
         string text = sb.ToString();

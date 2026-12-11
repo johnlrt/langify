@@ -41,6 +41,7 @@ public partial class SettingsWindow : Window
     private readonly ObservableCollection<TranslitRule> _translitEn = new();
     private readonly ObservableCollection<TranslitRule> _translitRu = new();
     private readonly ObservableCollection<SoundRow> _sounds = new();
+    private bool _allSoundsEnabled;
 
     public SettingsWindow(AppOrchestrator orchestrator, string? initialSection = null)
     {
@@ -68,6 +69,7 @@ public partial class SettingsWindow : Window
     private void PopulateSwitchKeyCombos()
     {
         var opts = Enum.GetValues<LayoutSwitchKeyMode>()
+            .Where(m => m != LayoutSwitchKeyMode.None)
             .Select(m => new SwitchKeyOption(m, LocalizationService.GetSwitchKeyDisplayName(m, true)))
             .ToList();
         CmbPrimarySwitch.ItemsSource = opts;
@@ -97,6 +99,25 @@ public partial class SettingsWindow : Window
         ChkClipHistory.IsChecked = s.EnableClipboardHistory;
         ChkClipPersist.IsChecked = s.PersistentClipboardHistory;
         ChkClipResultDlg.IsChecked = s.ShowClipboardConvertResultDialog;
+        ChkDisableHotkeysOffGeneral.IsChecked = s.DisableHotKeysWhenTurnedOff;
+        ChkDisableHotkeysOff.IsChecked = s.DisableHotKeysWhenTurnedOff;
+
+        // Switch keys (on General bottom panel)
+        var opts = (List<SwitchKeyOption>)CmbPrimarySwitch.ItemsSource;
+        ChkPrimarySwitchEnabled.IsChecked = s.LayoutSwitchKey != LayoutSwitchKeyMode.None;
+        CmbPrimarySwitch.SelectedItem = s.LayoutSwitchKey != LayoutSwitchKeyMode.None
+            ? opts.FirstOrDefault(x => x.Mode == s.LayoutSwitchKey)
+            : opts.FirstOrDefault(x => x.Mode == LayoutSwitchKeyMode.RightCtrl);
+        CmbPrimarySwitch.IsEnabled = ChkPrimarySwitchEnabled.IsChecked == true;
+
+        ChkSecondarySwitchEnabled.IsChecked = s.SecondaryLayoutSwitchKey != LayoutSwitchKeyMode.None;
+        CmbSecondarySwitch.SelectedItem = s.SecondaryLayoutSwitchKey != LayoutSwitchKeyMode.None
+            ? opts.FirstOrDefault(x => x.Mode == s.SecondaryLayoutSwitchKey)
+            : opts.FirstOrDefault(x => x.Mode == LayoutSwitchKeyMode.AltSpace);
+        CmbSecondarySwitch.IsEnabled = ChkSecondarySwitchEnabled.IsChecked == true;
+
+        ChkOnlyRusEng.IsChecked = s.OnlyRusEng;
+        ChkSingleLayout.IsChecked = s.SingleLayout;
 
         // Rules
         _rules.Clear();
@@ -130,11 +151,6 @@ public partial class SettingsWindow : Window
             });
         }
         HotkeysGrid.ItemsSource = _hotkeys;
-        ChkDisableHotkeysOff.IsChecked = s.DisableHotKeysWhenTurnedOff;
-        CmbPrimarySwitch.SelectedItem = ((List<SwitchKeyOption>)CmbPrimarySwitch.ItemsSource).FirstOrDefault(x => x.Mode == s.LayoutSwitchKey);
-        CmbSecondarySwitch.SelectedItem = ((List<SwitchKeyOption>)CmbSecondarySwitch.ItemsSource).FirstOrDefault(x => x.Mode == s.SecondaryLayoutSwitchKey);
-        ChkOnlyRusEng.IsChecked = s.OnlyRusEng;
-        ChkSingleLayout.IsChecked = s.SingleLayout;
 
         // Translit
         _translitEn.Clear();
@@ -179,7 +195,8 @@ public partial class SettingsWindow : Window
             });
         }
         SoundsGrid.ItemsSource = _sounds;
-        ChkAllSounds.IsChecked = s.AllSoundsEnabled;
+        _allSoundsEnabled = s.AllSoundsEnabled;
+        BtnToggleAllSounds.Content = _allSoundsEnabled ? "Выключить все" : "Включить все";
 
         // Troubleshooting
         ChkRestrBackspace.IsChecked = s.RestrictAfterBackspace;
@@ -214,6 +231,7 @@ public partial class SettingsWindow : Window
         s.ShowTrayFlags = ChkTrayFlags.IsChecked == true;
         s.ShowTrayFlagsAlwaysInColor = ChkFlagsColor.IsChecked == true;
         s.FixAbbreviations = ChkFixAbbrev.IsChecked == true;
+        s.DontConvertCapitals = !s.FixAbbreviations;
         s.FixTwoUpperLetters = ChkFixTwoUpper.IsChecked == true;
         s.FixInvertedCase = ChkFixInverted.IsChecked == true;
         s.DisableCapsLock = ChkDisableCaps.IsChecked == true;
@@ -234,9 +252,12 @@ public partial class SettingsWindow : Window
 
         foreach (var row in _hotkeys)
             s.Hotkeys[row.Action] = row.Binding;
-        s.DisableHotKeysWhenTurnedOff = ChkDisableHotkeysOff.IsChecked == true;
-        if (CmbPrimarySwitch.SelectedItem is SwitchKeyOption pOpt) s.LayoutSwitchKey = pOpt.Mode;
-        if (CmbSecondarySwitch.SelectedItem is SwitchKeyOption sOpt) s.SecondaryLayoutSwitchKey = sOpt.Mode;
+        s.DisableHotKeysWhenTurnedOff = (ChkDisableHotkeysOff.IsChecked == true) || (ChkDisableHotkeysOffGeneral.IsChecked == true);
+
+        s.LayoutSwitchKey = (ChkPrimarySwitchEnabled.IsChecked == true && CmbPrimarySwitch.SelectedItem is SwitchKeyOption pOpt)
+            ? pOpt.Mode : LayoutSwitchKeyMode.None;
+        s.SecondaryLayoutSwitchKey = (ChkSecondarySwitchEnabled.IsChecked == true && CmbSecondarySwitch.SelectedItem is SwitchKeyOption sOpt)
+            ? sOpt.Mode : LayoutSwitchKeyMode.None;
         s.OnlyRusEng = ChkOnlyRusEng.IsChecked == true;
         s.SingleLayout = ChkSingleLayout.IsChecked == true;
 
@@ -248,7 +269,7 @@ public partial class SettingsWindow : Window
         s.AutoSaveClipboardToDiary = ChkAutoSaveClipDiary.IsChecked == true;
         s.AutoSaveClipboardToDiaryInExcludedApps = ChkAutoSaveClipDiaryExcl.IsChecked == true;
 
-        s.AllSoundsEnabled = ChkAllSounds.IsChecked == true;
+        s.AllSoundsEnabled = _allSoundsEnabled;
         foreach (var sr in _sounds)
             s.SoundEvents[sr.EventType] = new SoundEventConfig { Enabled = sr.Enabled, FileName = sr.FileName };
 
@@ -271,7 +292,6 @@ public partial class SettingsWindow : Window
             ? "https://yandex.ru/search/?text={0}"
             : TxtSearchUrl.Text.Trim();
 
-        // Sync engines
         while (_orchestrator.SwitchEngine.UserRules.Count > 0)
             _orchestrator.SwitchEngine.RemoveUserRule(_orchestrator.SwitchEngine.UserRules[0]);
         foreach (var r in _rules) _orchestrator.SwitchEngine.AddOrUpdateUserRule(r);
@@ -294,6 +314,14 @@ public partial class SettingsWindow : Window
 
         _orchestrator.SaveSettings(s);
         _orchestrator.PersistUserDataFiles();
+    }
+
+    private void OnSwitchEnableChanged(object sender, RoutedEventArgs e)
+    {
+        if (CmbPrimarySwitch != null)
+            CmbPrimarySwitch.IsEnabled = ChkPrimarySwitchEnabled.IsChecked == true;
+        if (CmbSecondarySwitch != null)
+            CmbSecondarySwitch.IsEnabled = ChkSecondarySwitchEnabled.IsChecked == true;
     }
 
     private void OnNavSelected(object sender, RoutedPropertyChangedEventArgs<object> e)
@@ -320,6 +348,8 @@ public partial class SettingsWindow : Window
     }
 
     private void OnApplyClick(object sender, RoutedEventArgs e) => ApplyToOrchestrator();
+
+    private void OnJumpToHotkeysClick(object sender, RoutedEventArgs e) => SelectSection("Hotkeys");
 
     private void OnAddRuleClick(object sender, RoutedEventArgs e)
     {
@@ -418,6 +448,20 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void OnEditExclusionClick(object sender, RoutedEventArgs e)
+    {
+        var lb = ExclusionsTabs.SelectedIndex switch
+        {
+            0 => ExclAppsList,
+            1 => ExclFoldersList,
+            _ => ExclTitlesList
+        };
+        if (lb.SelectedItem is not string cur) return;
+        string? edited = PromptText("Изменить значение исключения:", "Изменить", cur);
+        if (!string.IsNullOrWhiteSpace(edited))
+            lb.Items[lb.SelectedIndex] = edited;
+    }
+
     private void OnDeleteExclusionClick(object sender, RoutedEventArgs e)
     {
         var lb = ExclusionsTabs.SelectedIndex switch
@@ -488,18 +532,27 @@ public partial class SettingsWindow : Window
         SoundsGrid.Items.Refresh();
     }
 
+    private void OnToggleAllSoundsClick(object sender, RoutedEventArgs e)
+    {
+        _allSoundsEnabled = !_allSoundsEnabled;
+        foreach (var r in _sounds) r.Enabled = _allSoundsEnabled;
+        BtnToggleAllSounds.Content = _allSoundsEnabled ? "Выключить все" : "Включить все";
+        SoundsGrid.Items.Refresh();
+    }
+
     private void OnOpenLayoutsClick(object sender, RoutedEventArgs e) => new LayoutsWindow(_orchestrator) { Owner = this }.ShowDialog();
 
-    private static string? PromptText(string prompt, string title)
+    private static string? PromptText(string prompt, string title, string initialValue = "")
     {
         var win = new Window
         {
-            Title = title, Width = 360, Height = 140,
+            Title = title, Width = 360, Height = 145,
+            Background = System.Windows.Media.Brushes.WhiteSmoke,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.NoResize
         };
         var panel = new StackPanel { Margin = new Thickness(12) };
         panel.Children.Add(new TextBlock { Text = prompt, Margin = new Thickness(0, 0, 0, 6) });
-        var tb = new System.Windows.Controls.TextBox { Padding = new Thickness(4), Margin = new Thickness(0, 0, 0, 10) };
+        var tb = new System.Windows.Controls.TextBox { Text = initialValue, Padding = new Thickness(4), Margin = new Thickness(0, 0, 0, 10) };
         panel.Children.Add(tb);
         var btns = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
         var ok = new System.Windows.Controls.Button { Content = "OK", Width = 80, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };

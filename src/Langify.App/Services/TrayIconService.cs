@@ -72,14 +72,14 @@ public sealed class TrayIconService : IDisposable
         settingsItem.Click += (_, _) => OpenSettingsRequested?.Invoke();
 
         var extraSub = new WinForms.ToolStripMenuItem("Дополнительно");
+        var layoutAliasesItem = new WinForms.ToolStripMenuItem("Настройка раскладок...");
+        layoutAliasesItem.Click += (_, _) => OpenLayoutsRequested?.Invoke();
         var winLangItem = new WinForms.ToolStripMenuItem("Настройки языка Windows");
         winLangItem.Click += (_, _) =>
         {
             try { Process.Start(new ProcessStartInfo("ms-settings:regionlanguage") { UseShellExecute = true }); }
             catch { /* ignore */ }
         };
-        var layoutAliasesItem = new WinForms.ToolStripMenuItem("Настройка раскладок...");
-        layoutAliasesItem.Click += (_, _) => OpenLayoutsRequested?.Invoke();
         extraSub.DropDownItems.AddRange(new WinForms.ToolStripItem[] { layoutAliasesItem, winLangItem });
 
         var aboutItem = new WinForms.ToolStripMenuItem("О Langify");
@@ -117,6 +117,11 @@ public sealed class TrayIconService : IDisposable
         {
             if (e.Button == WinForms.MouseButtons.Left)
                 LeftClickSwitchRequested?.Invoke();
+        };
+        _notifyIcon.MouseDoubleClick += (_, e) =>
+        {
+            if (e.Button == WinForms.MouseButtons.Left)
+                OpenSettingsRequested?.Invoke();
         };
     }
 

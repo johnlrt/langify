@@ -34,9 +34,6 @@ public sealed class TextReplacementService
             if (strategy.DeactivateMenu == DeactivateMenuMode.WithEscape)
                 SendVirtualKey(NativeMethods.VK_ESCAPE);
 
-            if (charsToDelete > 0)
-                SendBackspaces(charsToDelete);
-
             if (targetLanguage is InputLanguage.Russian or InputLanguage.English)
                 _layoutService.SwitchForegroundToLanguage(targetLanguage.Value, settings, strategy.UseHotkeySwitching);
 
@@ -44,13 +41,59 @@ public sealed class TextReplacementService
                 Thread.Sleep(strategy.HotkeySwitchDelayMs);
 
             string full = string.IsNullOrEmpty(trailingChar) ? replacementText : replacementText + trailingChar;
-            if (strategy.UsePaste)
-                PasteViaClipboard(full, strategy.SpecialCopyPasteDelayMs);
-            else
-                SendUnicodeText(full);
 
-            if (cursorLeftSteps > 0)
-                SendArrowLefts(cursorLeftSteps);
+            if (strategy.UsePaste)
+            {
+                if (charsToDelete > 0)
+                    SendBackspaces(charsToDelete);
+                PasteViaClipboard(full, strategy.SpecialCopyPasteDelayMs);
+                if (cursorLeftSteps > 0)
+                    SendArrowLefts(cursorLeftSteps);
+            }
+            else
+            {
+                // Single atomic SendInput batch: [Backspaces] + [Unicode chars] + [ArrowLefts]
+                var inputs = new List<NativeMethods.INPUT>((charsToDelete + full.Length + cursorLeftSteps) * 2);
+
+                // If Shift was physically held on the last character, release it briefly before Backspace/Unicode
+                bool shiftDown = (NativeMethods.GetAsyncKeyState(NativeMethods.VK_SHIFT) & 0x8000) != 0;
+                if (shiftDown)
+                    inputs.Add(KeyInput(NativeMethods.VK_SHIFT, true));
+
+                for (int i = 0; i < charsToDelete; i++)
+                {
+                    inputs.Add(KeyInput(NativeMethods.VK_BACK, false));
+                    inputs.Add(KeyInput(NativeMethods.VK_BACK, true));
+                }
+
+                foreach (char c in full)
+                {
+                    if (c == '\r') continue;
+                    if (c == '\n')
+                    {
+                        inputs.Add(KeyInput(NativeMethods.VK_RETURN, false));
+                        inputs.Add(KeyInput(NativeMethods.VK_RETURN, true));
+                    }
+                    else if (c == '\t')
+                    {
+                        inputs.Add(KeyInput(NativeMethods.VK_TAB, false));
+                        inputs.Add(KeyInput(NativeMethods.VK_TAB, true));
+                    }
+                    else
+                    {
+                        inputs.Add(UnicodeInput(c, false));
+                        inputs.Add(UnicodeInput(c, true));
+                    }
+                }
+
+                for (int i = 0; i < cursorLeftSteps; i++)
+                {
+                    inputs.Add(KeyInput(NativeMethods.VK_LEFT, false, extended: true));
+                    inputs.Add(KeyInput(NativeMethods.VK_LEFT, true, extended: true));
+                }
+
+                DispatchInputs(inputs.ToArray());
+            }
         }
         finally
         {
@@ -135,7 +178,7 @@ public sealed class TextReplacementService
             InternalClipboardOperationStarted?.Invoke();
             SafeSetClipboardText(plain);
             Thread.Sleep(25);
-            SendCtrlCombo(0x56); // Ctrl+V
+            SendCtrlCombo(0x56);
         }
         finally
         {
@@ -208,14 +251,11 @@ public sealed class TextReplacementService
             DispatchInputs(inputs.ToArray());
     }
 
-    public static void SendVirtualKey(ushort vk)
-    {
+    public static void SendVirtualKey(ushort vk) =>
         DispatchInputs(new[] { KeyInput(vk, false), KeyInput(vk, true) });
-    }
 
     public static void SendCtrlCombo(ushort vk)
     {
-        // Release Shift/Alt first if user was holding them during hotkey trigger
         var inputs = new List<NativeMethods.INPUT>();
         if ((NativeMethods.GetAsyncKeyState(NativeMethods.VK_SHIFT) & 0x8000) != 0)
             inputs.Add(KeyInput(NativeMethods.VK_SHIFT, true));
@@ -282,11 +322,7 @@ public sealed class TextReplacementService
     {
         for (int i = 0; i < 4; i++)
         {
-            try
-            {
-                WinForms.Clipboard.SetText(text);
-                return;
-            }
+            try { WinForms.Clipboard.SetText(text); return; }
             catch { Thread.Sleep(15); }
         }
     }

@@ -10,13 +10,14 @@
         SizeToContent="WidthAndHeight"
         MouseLeftButtonDown="OnMouseLeftButtonDown">
     <Border x:Name="PillBorder"
-            CornerRadius="6"
-            Padding="7,4"
-            Background="#EE1F242D"
-            BorderBrush="#55FFFFFF"
+            CornerRadius="4"
+            Padding="4,2"
+            Height="22"
+            Background="#F8FFFFFF"
+            BorderBrush="#B0B8C4"
             BorderThickness="1">
         <Border.Effect>
-            <DropShadowEffect BlurRadius="8" ShadowDepth="2" Opacity="0.35" />
+            <DropShadowEffect BlurRadius="6" ShadowDepth="1" Opacity="0.25" />
         </Border.Effect>
         <Border.ContextMenu>
             <ContextMenu>
@@ -27,12 +28,12 @@
             </ContextMenu>
         </Border.ContextMenu>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <Image x:Name="FlagImage" Width="18" Height="18" Margin="0,0,6,0" />
+            <Image x:Name="FlagImage" Width="16" Height="16" Margin="0,0,4,0" />
             <TextBlock x:Name="CodeText"
                        Text="EN"
-                       Foreground="White"
+                       Foreground="#22252A"
                        FontWeight="SemiBold"
-                       FontSize="12"
+                       FontSize="11"
                        VerticalAlignment="Center" />
         </StackPanel>
     </Border>

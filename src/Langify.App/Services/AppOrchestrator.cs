@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Text;
-using System.Windows;
 using System.Windows.Threading;
 using Langify.App.Interop;
 using Langify.Core.AutoReplace;
@@ -39,6 +38,7 @@ public sealed class AppOrchestrator : IDisposable
     private readonly DispatcherTimer _pollTimer;
     private readonly StringBuilder _wordBuffer = new();
     private readonly StringBuilder _diaryBuffer = new();
+    private readonly object _stateLock = new();
 
     private bool _wordRestricted;
     private bool _lastWasSpace;
@@ -46,13 +46,19 @@ public sealed class AppOrchestrator : IDisposable
     private IntPtr _lastHwnd;
     private string _lastLangCode = "EN";
     private InputLanguage _lastLang = InputLanguage.English;
-    private ForegroundWindowInfo _lastFg = new(IntPtr.Zero, 0, 0, "", "", "", "", false);
+    private DateTime _ignoreLangChangeUntilUtc = DateTime.MinValue;
 
-    // Undo state
+    // Cached foreground state (updated in PollForegroundState + window change so hook never runs slow OpenProcess)
+    private ForegroundWindowInfo _cachedFg = new(IntPtr.Zero, 0, 0, "", "", "", "", false);
+    private bool _cachedExcluded;
+    private AppCompatibilityStrategy _cachedStrategy = new(false, false, DeactivateMenuMode.Normal, 0, false, 0);
+
+    // Undo state (tracks full converted word even after mid-word switch + further typing)
     private string? _lastAutoOriginal;
     private string? _lastAutoConverted;
     private string _lastAutoTrailing = "";
     private InputLanguage _lastAutoOrigLang;
+    private bool _currentWordWasAutoSwitched;
     private int _consecutiveUndos;
 
     // UI events
@@ -95,16 +101,16 @@ public sealed class AppOrchestrator : IDisposable
             _dispatcher,
             () => Settings,
             () => TextService.IsInjecting,
-            TryHandleHotkey);
+            TryHandleHotkey,
+            TryProcessKeySynchronously);
 
-        HookService.KeyTyped += OnKeyTyped;
         HookService.SingleKeySwitchTriggered += OnSingleKeySwitch;
         HookService.MouseClicked += OnMouseClicked;
         HookService.DoubleClickDetected += OnDoubleClick;
 
         ClipboardMonitor.ClipboardTextChanged += OnClipboardTextChanged;
 
-        _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
         _pollTimer.Tick += (_, _) => PollForegroundState();
 
         if (!headlessSmokeTest)
@@ -198,238 +204,323 @@ public sealed class AppOrchestrator : IDisposable
         };
     }
 
+    private void RefreshCachedForegroundIfNeeded(IntPtr fgHwnd)
+    {
+        if (fgHwnd == _lastHwnd) return;
+        var fg = WindowHelper.GetForegroundInfo();
+        _cachedFg = fg;
+        _cachedExcluded = ExclusionManager.IsExcluded(fg.ExePath, fg.Title);
+        _cachedStrategy = ExclusionManager.GetStrategy(fg.ExePath);
+        _isUnhookedForExcludedApp = _cachedStrategy.Unhook || (_cachedExcluded && Settings.DontInteractWithExcludedApps);
+    }
+
     private void PollForegroundState(bool forceUpdate = false)
     {
-        var fg = WindowHelper.GetForegroundInfo();
-        var layoutInfo = LayoutService.GetForegroundLayout(Settings);
-        var lang = LayoutService.ClassifyLanguage(layoutInfo, Settings);
-
-        bool windowChanged = fg.Handle != _lastHwnd;
-        bool langChanged = layoutInfo.ShortCode != _lastLangCode;
-
+        IntPtr fgHwnd = NativeMethods.GetForegroundWindow();
+        bool windowChanged = fgHwnd != _lastHwnd;
         if (windowChanged)
         {
             FlushDiaryBuffer();
-            _wordBuffer.Clear();
-            _wordRestricted = false;
-            _lastWasSpace = false;
-
-            if (Settings.SingleLayout && _lastLang is InputLanguage.Russian or InputLanguage.English)
+            lock (_stateLock)
             {
-                if (lang != _lastLang)
-                    LayoutService.SwitchForegroundToLanguage(_lastLang, Settings);
+                _wordBuffer.Clear();
+                _wordRestricted = false;
+                _lastWasSpace = false;
+                _currentWordWasAutoSwitched = false;
             }
-
-            var strat = ExclusionManager.GetStrategy(fg.ExePath);
-            bool excluded = ExclusionManager.IsExcluded(fg.ExePath, fg.Title);
-            if ((strat.Unhook || (excluded && Settings.DontInteractWithExcludedApps)) && !_isUnhookedForExcludedApp)
-            {
-                _isUnhookedForExcludedApp = true;
-            }
-            else if (!strat.Unhook && !(excluded && Settings.DontInteractWithExcludedApps) && _isUnhookedForExcludedApp)
-            {
-                _isUnhookedForExcludedApp = false;
-            }
+            RefreshCachedForegroundIfNeeded(fgHwnd);
         }
-        else if (langChanged && Settings.RestrictAfterManualLayoutChange)
+
+        var layoutInfo = LayoutService.GetForegroundLayout(Settings);
+        var lang = LayoutService.ClassifyLanguage(layoutInfo, Settings);
+        bool langChanged = layoutInfo.ShortCode != _lastLangCode;
+
+        if (windowChanged && Settings.SingleLayout && _lastLang is InputLanguage.Russian or InputLanguage.English && lang != _lastLang)
         {
-            _wordRestricted = true;
+            _ignoreLangChangeUntilUtc = DateTime.UtcNow.AddMilliseconds(400);
+            LayoutService.SwitchForegroundToLanguage(_lastLang, Settings);
+            layoutInfo = LayoutService.GetForegroundLayout(Settings);
+            lang = LayoutService.ClassifyLanguage(layoutInfo, Settings);
+        }
+        else if (!windowChanged && langChanged && DateTime.UtcNow > _ignoreLangChangeUntilUtc)
+        {
+            lock (_stateLock)
+            {
+                if (_wordBuffer.Length > 0 && Settings.RestrictAfterManualLayoutChange)
+                    _wordRestricted = true;
+            }
         }
 
-        _lastFg = fg;
-        _lastHwnd = fg.Handle;
+        _lastHwnd = fgHwnd;
         _lastLangCode = layoutInfo.ShortCode;
         _lastLang = lang;
 
         if (windowChanged || langChanged || forceUpdate)
-        {
             TrayService?.UpdateState(Settings, layoutInfo.ShortCode, AutoReplaceEngine.Items);
-        }
 
+        bool isPwd = WindowHelper.CheckFocusIsPassword(_cachedFg.ThreadId);
         var caretPt = Settings.FixFloatingIndicator ? null : WindowHelper.TryGetCaretOrCursorScreenPoint();
-        IndicatorStateChanged?.Invoke(layoutInfo.ShortCode, lang, Settings.ShowFloatingIndicator && !fg.IsPasswordFocus, caretPt);
+        IndicatorStateChanged?.Invoke(layoutInfo.ShortCode, lang, Settings.ShowFloatingIndicator && !isPwd, caretPt);
     }
 
-    private void OnKeyTyped(KeyTypedArgs e)
+    /// <summary>
+    /// Runs synchronously inside WH_KEYBOARD_LL (fast O(1) lookups only).
+    /// Returns true when the triggering keystroke should be swallowed because an atomic replacement is queued.
+    /// </summary>
+    private bool TryProcessKeySynchronously(KeyTypedArgs e)
     {
-        var fg = WindowHelper.GetForegroundInfo();
-        _lastFg = fg;
-
-        if (_isUnhookedForExcludedApp || fg.IsPasswordFocus)
+        IntPtr fgHwnd = NativeMethods.GetForegroundWindow();
+        if (fgHwnd != _lastHwnd)
         {
-            _wordBuffer.Clear();
-            return;
-        }
-
-        bool isExcluded = ExclusionManager.IsExcluded(fg.ExePath, fg.Title);
-        if (isExcluded && Settings.DontInteractWithExcludedApps)
-            return;
-
-        // Diary typing capture
-        if (Settings.EnableDiary && DiaryStore.IsUnlocked && (!isExcluded || Settings.DiaryInExcludedApps))
-        {
-            if (e.IsBackspace && _diaryBuffer.Length > 0)
-                _diaryBuffer.Length--;
-            else if (!string.IsNullOrEmpty(e.ProducedText))
-                _diaryBuffer.Append(e.ProducedText);
-
-            if (e.IsEnterOrTab || _diaryBuffer.Length >= 512)
-                FlushDiaryBuffer();
-        }
-
-        if (e.IsBackspace)
-        {
-            SoundService.PlayEvent(Settings, SoundEventType.Backspace);
-            if (_wordBuffer.Length > 0) _wordBuffer.Length--;
-            if (Settings.RestrictAfterBackspace) _wordRestricted = true;
-            _lastWasSpace = false;
-            return;
-        }
-
-        if (e.IsResetNavigationKey)
-        {
-            _wordBuffer.Clear();
-            _wordRestricted = true;
-            _lastWasSpace = false;
-            return;
-        }
-
-        if (!string.IsNullOrEmpty(e.ProducedText) && !e.IsWordSeparator)
-        {
-            var layoutInfo = LayoutService.GetForegroundLayout(Settings);
-            var lang = LayoutService.ClassifyLanguage(layoutInfo, Settings);
-            SoundService.PlayEvent(Settings, lang == InputLanguage.Russian ? SoundEventType.TypeRussian : SoundEventType.TypeEnglish);
-
-            _wordBuffer.Append(e.ProducedText);
-            _lastWasSpace = false;
-
-            if (Settings.AutoSwitchEnabled && !isExcluded && !_wordRestricted)
+            lock (_stateLock)
             {
-                string currentWord = _wordBuffer.ToString();
-                var imm = SwitchEngine.EvaluateWord(
-                    currentWord, lang, isWordBoundary: false,
-                    Settings.DontConvertCapitals, Settings.DetectPasswords, Settings.OnlyTrackRusEngInput);
-                if (imm.ShouldSwitch)
-                {
-                    ExecuteWordSwitch(currentWord, imm, trailingChar: "", lang);
-                    return;
-                }
-            }
-            return;
-        }
-
-        // Word separator (Space / Enter / Tab / Punctuation)
-        if (e.IsWordSeparator)
-        {
-            // Double-space comma
-            if (Settings.DoubleSpaceComma && e.IsSpace && _lastWasSpace && _wordBuffer.Length == 0 && !isExcluded)
-            {
-                TextService.ReplaceLastWord(2, ", ", null, Settings, ExclusionManager.GetStrategy(fg.ExePath));
+                _wordBuffer.Clear();
+                _wordRestricted = false;
                 _lastWasSpace = false;
-                return;
+                _currentWordWasAutoSwitched = false;
             }
+            _dispatcher.BeginInvoke(() => RefreshCachedForegroundIfNeeded(fgHwnd));
+        }
 
-            string word = _wordBuffer.ToString();
-            _wordBuffer.Clear();
-            bool wasRestricted = _wordRestricted;
-            _wordRestricted = false;
-            _lastWasSpace = e.IsSpace;
+        if (_isUnhookedForExcludedApp)
+        {
+            lock (_stateLock) _wordBuffer.Clear();
+            return false;
+        }
 
-            if (string.IsNullOrEmpty(word) || isExcluded)
-                return;
+        if (_cachedExcluded && Settings.DontInteractWithExcludedApps)
+            return false;
 
-            var layoutInfo = LayoutService.GetForegroundLayout(Settings);
-            var lang = LayoutService.ClassifyLanguage(layoutInfo, Settings);
-            var strat = ExclusionManager.GetStrategy(fg.ExePath);
+        if (WindowHelper.CheckFocusIsPassword(_cachedFg.ThreadId))
+        {
+            lock (_stateLock) _wordBuffer.Clear();
+            return false;
+        }
 
-            // 1. Check Auto-Replace first
-            var repKey = e.IsSpace ? AutoReplaceTriggerKey.Space : AutoReplaceTriggerKey.EnterOrTab;
-            if (e.IsSpace || e.IsEnterOrTab)
+        var layoutInfo = LayoutService.GetForegroundLayout(Settings);
+        var lang = LayoutService.ClassifyLanguage(layoutInfo, Settings);
+
+        // Diary typing capture (dispatched asynchronously)
+        if (Settings.EnableDiary && DiaryStore.IsUnlocked && (!_cachedExcluded || Settings.DiaryInExcludedApps))
+        {
+            _dispatcher.BeginInvoke(() => AppendDiaryKey(e));
+        }
+
+        lock (_stateLock)
+        {
+            if (e.IsBackspace)
             {
-                var rep = AutoReplaceEngine.TryMatch(
-                    word, repKey, Settings.ReplaceOnSpace, Settings.ReplaceOnEnterAndTab, Settings.AutoReplaceAlways);
-                if (rep != null)
+                if (_wordBuffer.Length > 0) _wordBuffer.Length--;
+                if (_wordBuffer.Length == 0)
                 {
-                    string trailing = e.IsSpace ? " " : (e.VirtualKey == NativeMethods.VK_TAB ? "\t" : "\r\n");
-                    int extraStep = rep.CursorLeftSteps > 0 ? trailing.Length : 0;
-                    TextService.ReplaceLastWord(
-                        word.Length + 1,
-                        rep.ExpandedText,
-                        null,
-                        Settings,
-                        strat,
-                        trailingChar: trailing,
-                        cursorLeftSteps: rep.CursorLeftSteps + extraStep);
-                    SoundService.PlayEvent(Settings, SoundEventType.AutoReplace);
-                    return;
+                    _wordRestricted = false;
+                    _currentWordWasAutoSwitched = false;
                 }
-            }
-
-            if (wasRestricted) return;
-            if (Settings.DontSwitchOnTabAndEnter && e.IsEnterOrTab) return;
-
-            // 2. Auto-Switch evaluation
-            if (Settings.AutoSwitchEnabled && (!Settings.AutoSwitchRusEng || lang is InputLanguage.Russian or InputLanguage.English))
-            {
-                var dec = SwitchEngine.EvaluateWord(
-                    word, lang, isWordBoundary: true,
-                    Settings.DontConvertCapitals, Settings.DetectPasswords, Settings.OnlyTrackRusEngInput);
-                if (dec.ShouldSwitch)
+                else if (Settings.RestrictAfterBackspace)
                 {
-                    ExecuteWordSwitch(word, dec, e.ProducedText == "\n" ? "\r\n" : e.ProducedText, lang);
-                    return;
+                    _wordRestricted = true;
                 }
+                _lastWasSpace = false;
+                _dispatcher.BeginInvoke(() => SoundService.PlayEvent(Settings, SoundEventType.Backspace));
+                return false;
             }
 
-            // 3. Typing corrections: Two Leading Capitals ("ПРивет" -> "Привет")
-            if (Settings.FixTwoUpperLetters)
+            if (e.IsResetNavigationKey)
             {
-                string? fixedTwo = CorrectionEngine.TryFixTwoUpperLetters(word);
-                if (fixedTwo != null)
+                _wordBuffer.Clear();
+                _wordRestricted = false;
+                _lastWasSpace = false;
+                _currentWordWasAutoSwitched = false;
+                return false;
+            }
+
+            // Printable word character (not separator)
+            if (!string.IsNullOrEmpty(e.ProducedText) && !e.IsWordSeparator)
+            {
+                _wordBuffer.Append(e.ProducedText);
+                _lastWasSpace = false;
+                string currentWord = _wordBuffer.ToString();
+
+                _dispatcher.BeginInvoke(() =>
+                    SoundService.PlayEvent(Settings, lang == InputLanguage.Russian ? SoundEventType.TypeRussian : SoundEventType.TypeEnglish));
+
+                if (Settings.AutoSwitchEnabled && !_cachedExcluded && !_wordRestricted &&
+                    (!Settings.AutoSwitchRusEng || lang is InputLanguage.Russian or InputLanguage.English))
                 {
-                    string tr = e.ProducedText == "\n" ? "\r\n" : e.ProducedText;
-                    TextService.ReplaceLastWord(word.Length + 1, fixedTwo, null, Settings, strat, tr);
-                    SoundService.PlayEvent(Settings, SoundEventType.FixTwoUpperLetters);
-                    return;
+                    var dec = SwitchEngine.EvaluateWord(
+                        currentWord,
+                        lang,
+                        isWordBoundary: false,
+                        dontConvertCapitals: !Settings.FixAbbreviations,
+                        detectPasswords: Settings.DetectPasswords,
+                        onlyRusEng: Settings.OnlyTrackRusEngInput);
+
+                    if (dec.ShouldSwitch)
+                    {
+                        // Delete the (len - 1) chars already in target app, swallow current triggering char,
+                        // and emit the full converted word!
+                        int charsAlreadyInApp = currentWord.Length - e.ProducedText.Length;
+                        PrepareUndo(currentWord, dec.ConvertedText, "", lang);
+                        _wordBuffer.Clear();
+                        _wordBuffer.Append(dec.ConvertedText);
+                        _currentWordWasAutoSwitched = true;
+                        _wordRestricted = false;
+
+                        var strat = _cachedStrategy;
+                        _ignoreLangChangeUntilUtc = DateTime.UtcNow.AddMilliseconds(500);
+                        _dispatcher.BeginInvoke(() =>
+                        {
+                            TextService.ReplaceLastWord(charsAlreadyInApp, dec.ConvertedText, dec.TargetLanguage, Settings, strat);
+                            SoundService.PlayEvent(Settings, SoundEventType.AutoSwitch);
+                            PollForegroundState(forceUpdate: true);
+                        });
+                        return true; // Swallow triggering keystroke!
+                    }
                 }
+                return false;
             }
 
-            // 4. Typing corrections: Accidental CapsLock ("пРИВЕТ" -> "Привет")
-            if (Settings.FixInvertedCase)
+            // Word separator (Space, Enter, Tab, !, ?, etc.)
+            if (e.IsWordSeparator)
             {
-                string? fixedInv = CorrectionEngine.TryFixInvertedCase(word);
-                if (fixedInv != null)
+                if (Settings.DoubleSpaceComma && e.IsSpace && _lastWasSpace && _wordBuffer.Length == 0 && !_cachedExcluded)
                 {
-                    if ((NativeMethods.GetKeyState(NativeMethods.VK_CAPITAL) & 0x0001) != 0)
-                        TextReplacementService.SendVirtualKey(NativeMethods.VK_CAPITAL);
+                    _lastWasSpace = false;
+                    var stratComma = _cachedStrategy;
+                    _dispatcher.BeginInvoke(() =>
+                        TextService.ReplaceLastWord(1, ", ", null, Settings, stratComma));
+                    return true; // Swallow 2nd space, delete 1st space, insert ", "
+                }
 
-                    string tr = e.ProducedText == "\n" ? "\r\n" : e.ProducedText;
-                    TextService.ReplaceLastWord(word.Length + 1, fixedInv, null, Settings, strat, tr);
-                    SoundService.PlayEvent(Settings, SoundEventType.FixInvertedCase);
+                string word = _wordBuffer.ToString();
+                bool wasSwitchedMidWord = _currentWordWasAutoSwitched;
+                bool wasRestricted = _wordRestricted;
+
+                _wordBuffer.Clear();
+                _wordRestricted = false;
+                _currentWordWasAutoSwitched = false;
+                _lastWasSpace = e.IsSpace;
+
+                if (string.IsNullOrEmpty(word) || _cachedExcluded)
+                    return false;
+
+                if (wasSwitchedMidWord)
+                {
+                    // Update trailing char on undo buffer so Break after Space reverts cleanly
+                    _lastAutoTrailing = e.ProducedText == "\n" ? "\r\n" : e.ProducedText;
+                    return false;
+                }
+
+                var strat = _cachedStrategy;
+                string trailing = e.ProducedText == "\n" ? "\r\n" : e.ProducedText;
+
+                // 1. Auto-Replace
+                if (e.IsSpace || e.IsEnterOrTab)
+                {
+                    var repKey = e.IsSpace ? AutoReplaceTriggerKey.Space : AutoReplaceTriggerKey.EnterOrTab;
+                    var rep = AutoReplaceEngine.TryMatch(
+                        word, repKey, Settings.ReplaceOnSpace, Settings.ReplaceOnEnterAndTab, Settings.AutoReplaceAlways);
+                    if (rep != null)
+                    {
+                        int extraStep = rep.CursorLeftSteps > 0 ? trailing.Length : 0;
+                        _dispatcher.BeginInvoke(() =>
+                        {
+                            TextService.ReplaceLastWord(
+                                word.Length, rep.ExpandedText, null, Settings, strat,
+                                trailingChar: trailing, cursorLeftSteps: rep.CursorLeftSteps + extraStep);
+                            SoundService.PlayEvent(Settings, SoundEventType.AutoReplace);
+                        });
+                        return true;
+                    }
+                }
+
+                if (wasRestricted) return false;
+                if (Settings.DontSwitchOnTabAndEnter && e.IsEnterOrTab) return false;
+
+                // 2. Word-boundary Auto-Switch
+                if (Settings.AutoSwitchEnabled && (!Settings.AutoSwitchRusEng || lang is InputLanguage.Russian or InputLanguage.English))
+                {
+                    var dec = SwitchEngine.EvaluateWord(
+                        word,
+                        lang,
+                        isWordBoundary: true,
+                        dontConvertCapitals: !Settings.FixAbbreviations,
+                        detectPasswords: Settings.DetectPasswords,
+                        onlyRusEng: Settings.OnlyTrackRusEngInput);
+
+                    if (dec.ShouldSwitch)
+                    {
+                        PrepareUndo(word, dec.ConvertedText, trailing, lang);
+                        _ignoreLangChangeUntilUtc = DateTime.UtcNow.AddMilliseconds(500);
+                        _dispatcher.BeginInvoke(() =>
+                        {
+                            TextService.ReplaceLastWord(word.Length, dec.ConvertedText, dec.TargetLanguage, Settings, strat, trailing);
+                            SoundService.PlayEvent(Settings, SoundEventType.AutoSwitch);
+                            PollForegroundState(forceUpdate: true);
+                        });
+                        return true;
+                    }
+                }
+
+                // 3. Fix two leading uppercase letters ("ПРивет" -> "Привет")
+                if (Settings.FixTwoUpperLetters)
+                {
+                    string? fixedTwo = CorrectionEngine.TryFixTwoUpperLetters(word);
+                    if (fixedTwo != null)
+                    {
+                        _dispatcher.BeginInvoke(() =>
+                        {
+                            TextService.ReplaceLastWord(word.Length, fixedTwo, null, Settings, strat, trailing);
+                            SoundService.PlayEvent(Settings, SoundEventType.FixTwoUpperLetters);
+                        });
+                        return true;
+                    }
+                }
+
+                // 4. Fix accidental CapsLock ("пРИВЕТ" -> "Привет")
+                if (Settings.FixInvertedCase)
+                {
+                    string? fixedInv = CorrectionEngine.TryFixInvertedCase(word);
+                    if (fixedInv != null)
+                    {
+                        _dispatcher.BeginInvoke(() =>
+                        {
+                            if ((NativeMethods.GetKeyState(NativeMethods.VK_CAPITAL) & 0x0001) != 0)
+                                TextReplacementService.SendVirtualKey(NativeMethods.VK_CAPITAL);
+                            TextService.ReplaceLastWord(word.Length, fixedInv, null, Settings, strat, trailing);
+                            SoundService.PlayEvent(Settings, SoundEventType.FixInvertedCase);
+                        });
+                        return true;
+                    }
                 }
             }
         }
+        return false;
     }
 
-    private void ExecuteWordSwitch(string originalWord, SwitchDecision dec, string trailingChar, InputLanguage origLang)
+    private void PrepareUndo(string original, string converted, string trailing, InputLanguage origLang)
     {
-        var strat = ExclusionManager.GetStrategy(_lastFg.ExePath);
-        int deleteCount = originalWord.Length + (string.IsNullOrEmpty(trailingChar) ? 0 : 1);
-        TextService.ReplaceLastWord(deleteCount, dec.ConvertedText, dec.TargetLanguage, Settings, strat, trailingChar);
-
-        _lastAutoOriginal = originalWord;
-        _lastAutoConverted = dec.ConvertedText;
-        _lastAutoTrailing = trailingChar;
+        _lastAutoOriginal = original;
+        _lastAutoConverted = converted;
+        _lastAutoTrailing = trailing;
         _lastAutoOrigLang = origLang;
         _consecutiveUndos = 0;
+    }
 
-        _wordBuffer.Clear();
-        SoundService.PlayEvent(Settings, SoundEventType.AutoSwitch);
-        PollForegroundState(forceUpdate: true);
+    private void AppendDiaryKey(KeyTypedArgs e)
+    {
+        if (e.IsBackspace && _diaryBuffer.Length > 0)
+            _diaryBuffer.Length--;
+        else if (!string.IsNullOrEmpty(e.ProducedText))
+            _diaryBuffer.Append(e.ProducedText);
+
+        if (e.IsEnterOrTab || _diaryBuffer.Length >= 512)
+            FlushDiaryBuffer();
     }
 
     private void OnSingleKeySwitch(LayoutSwitchKeyMode mode, uint vk)
     {
+        _ignoreLangChangeUntilUtc = DateTime.UtcNow.AddMilliseconds(400);
         InputLanguage? explicitTarget = mode switch
         {
             LayoutSwitchKeyMode.LeftShiftRuRightShiftEn => vk == NativeMethods.VK_LSHIFT ? InputLanguage.Russian : InputLanguage.English,
@@ -465,9 +556,13 @@ public sealed class AppOrchestrator : IDisposable
 
     private void OnMouseClicked()
     {
-        _wordBuffer.Clear();
-        _wordRestricted = false;
-        _lastWasSpace = false;
+        lock (_stateLock)
+        {
+            _wordBuffer.Clear();
+            _wordRestricted = false;
+            _lastWasSpace = false;
+            _currentWordWasAutoSwitched = false;
+        }
     }
 
     private void OnDoubleClick()
@@ -486,7 +581,6 @@ public sealed class AppOrchestrator : IDisposable
         foreach (var (action, binding) in Settings.Hotkeys)
         {
             if (!binding.Enabled || binding.VirtualKey == 0) continue;
-            // Normalize Ctrl+Break (VK_CANCEL=0x03) and Pause (0x13)
             bool vkMatch = binding.VirtualKey == vk || (binding.VirtualKey == 0x13 && vk == 0x03);
             if (vkMatch && binding.Modifiers == mods)
             {
@@ -508,11 +602,13 @@ public sealed class AppOrchestrator : IDisposable
                 TransformSelection(s =>
                 {
                     string res = LayoutMapper.ConvertAuto(s, out var tgt);
+                    _ignoreLangChangeUntilUtc = DateTime.UtcNow.AddMilliseconds(400);
                     LayoutService.SwitchForegroundToLanguage(tgt, Settings);
                     return res;
                 }, SoundEventType.ConvertSelection);
                 break;
             case HotkeyAction.SwitchLayout:
+                _ignoreLangChangeUntilUtc = DateTime.UtcNow.AddMilliseconds(400);
                 LayoutService.CycleForegroundLayout(Settings);
                 PollForegroundState(forceUpdate: true);
                 break;
@@ -589,37 +685,69 @@ public sealed class AppOrchestrator : IDisposable
 
     private void UndoOrConvertLastWord()
     {
-        var strat = ExclusionManager.GetStrategy(_lastFg.ExePath);
+        var strat = _cachedStrategy;
+        _ignoreLangChangeUntilUtc = DateTime.UtcNow.AddMilliseconds(500);
 
-        if (_lastAutoOriginal != null && _lastAutoConverted != null && _wordBuffer.Length == 0)
+        lock (_stateLock)
         {
-            int del = _lastAutoConverted.Length + (string.IsNullOrEmpty(_lastAutoTrailing) ? 0 : 1);
-            TextService.ReplaceLastWord(del, _lastAutoOriginal, _lastAutoOrigLang, Settings, strat, _lastAutoTrailing);
-            SoundService.PlayEvent(Settings, SoundEventType.UndoOrConvert);
-
-            string undoneWord = _lastAutoOriginal;
-            _lastAutoOriginal = null;
-            _lastAutoConverted = null;
-            _consecutiveUndos++;
-
-            if (Settings.SuggestRuleAfterUndos && _consecutiveUndos >= Settings.SuggestRuleUndoCount)
+            if (_currentWordWasAutoSwitched && _wordBuffer.Length > 0 && _lastAutoOriginal != null)
             {
-                _consecutiveUndos = 0;
-                RuleSuggestionRequested?.Invoke(undoneWord);
-            }
-            PollForegroundState(forceUpdate: true);
-            return;
-        }
+                string currentTyped = _wordBuffer.ToString();
+                string fullOriginal = _lastAutoOrigLang == InputLanguage.English
+                    ? LayoutMapper.ConvertRuToEn(currentTyped)
+                    : LayoutMapper.ConvertEnToRu(currentTyped);
 
-        if (_wordBuffer.Length > 0)
-        {
-            string word = _wordBuffer.ToString();
-            string conv = LayoutMapper.ConvertAuto(word, out var tgt);
-            TextService.ReplaceLastWord(word.Length, conv, tgt, Settings, strat);
-            _wordBuffer.Clear();
-            _wordBuffer.Append(conv);
-            SoundService.PlayEvent(Settings, SoundEventType.UndoOrConvert);
-            PollForegroundState(forceUpdate: true);
+                TextService.ReplaceLastWord(currentTyped.Length, fullOriginal, _lastAutoOrigLang, Settings, strat);
+                SoundService.PlayEvent(Settings, SoundEventType.UndoOrConvert);
+
+                _wordBuffer.Clear();
+                _wordBuffer.Append(fullOriginal);
+                _currentWordWasAutoSwitched = false;
+                _wordRestricted = true;
+                _lastAutoOriginal = null;
+                _lastAutoConverted = null;
+                _consecutiveUndos++;
+
+                if (Settings.SuggestRuleAfterUndos && _consecutiveUndos >= Settings.SuggestRuleUndoCount)
+                {
+                    _consecutiveUndos = 0;
+                    _dispatcher.BeginInvoke(() => RuleSuggestionRequested?.Invoke(fullOriginal));
+                }
+                PollForegroundState(forceUpdate: true);
+                return;
+            }
+
+            if (_lastAutoOriginal != null && _lastAutoConverted != null)
+            {
+                int del = _lastAutoConverted.Length + (string.IsNullOrEmpty(_lastAutoTrailing) ? 0 : 1);
+                TextService.ReplaceLastWord(del, _lastAutoOriginal, _lastAutoOrigLang, Settings, strat, _lastAutoTrailing);
+                SoundService.PlayEvent(Settings, SoundEventType.UndoOrConvert);
+
+                string undoneWord = _lastAutoOriginal;
+                _lastAutoOriginal = null;
+                _lastAutoConverted = null;
+                _wordRestricted = true;
+                _consecutiveUndos++;
+
+                if (Settings.SuggestRuleAfterUndos && _consecutiveUndos >= Settings.SuggestRuleUndoCount)
+                {
+                    _consecutiveUndos = 0;
+                    _dispatcher.BeginInvoke(() => RuleSuggestionRequested?.Invoke(undoneWord));
+                }
+                PollForegroundState(forceUpdate: true);
+                return;
+            }
+
+            if (_wordBuffer.Length > 0)
+            {
+                string word = _wordBuffer.ToString();
+                string conv = LayoutMapper.ConvertAuto(word, out var tgt);
+                TextService.ReplaceLastWord(word.Length, conv, tgt, Settings, strat);
+                _wordBuffer.Clear();
+                _wordBuffer.Append(conv);
+                SoundService.PlayEvent(Settings, SoundEventType.UndoOrConvert);
+                PollForegroundState(forceUpdate: true);
+            }
         }
     }
 
@@ -677,8 +805,8 @@ public sealed class AppOrchestrator : IDisposable
         DiaryStore.AppendEntry(new DiaryEntry
         {
             Timestamp = DateTime.Now,
-            ProcessName = _lastFg.ProcessName,
-            WindowTitle = _lastFg.Title,
+            ProcessName = _cachedFg.ProcessName,
+            WindowTitle = _cachedFg.Title,
             Text = text,
             Source = DiaryEntrySource.Clipboard
         });
@@ -693,8 +821,8 @@ public sealed class AppOrchestrator : IDisposable
         DiaryStore.AppendEntry(new DiaryEntry
         {
             Timestamp = DateTime.Now,
-            ProcessName = _lastFg.ProcessName,
-            WindowTitle = _lastFg.Title,
+            ProcessName = _cachedFg.ProcessName,
+            WindowTitle = _cachedFg.Title,
             Text = sel,
             Source = DiaryEntrySource.Keyboard
         });
@@ -741,14 +869,13 @@ public sealed class AppOrchestrator : IDisposable
 
         if (Settings.EnableDiary && Settings.AutoSaveClipboardToDiary && DiaryStore.IsUnlocked)
         {
-            bool excluded = ExclusionManager.IsExcluded(_lastFg.ExePath, _lastFg.Title);
-            if (!excluded || Settings.AutoSaveClipboardToDiaryInExcludedApps)
+            if (!_cachedExcluded || Settings.AutoSaveClipboardToDiaryInExcludedApps)
             {
                 DiaryStore.AppendEntry(new DiaryEntry
                 {
                     Timestamp = DateTime.Now,
-                    ProcessName = _lastFg.ProcessName,
-                    WindowTitle = _lastFg.Title,
+                    ProcessName = _cachedFg.ProcessName,
+                    WindowTitle = _cachedFg.Title,
                     Text = text,
                     Source = DiaryEntrySource.Clipboard
                 });
@@ -762,7 +889,7 @@ public sealed class AppOrchestrator : IDisposable
         string txt = _diaryBuffer.ToString();
         _diaryBuffer.Clear();
         if (Settings.EnableDiary && DiaryStore.IsUnlocked)
-            DiaryStore.TryAppendKeyboardText(txt, _lastFg.ProcessName, _lastFg.Title, Settings.MinDiaryRecordWords);
+            DiaryStore.TryAppendKeyboardText(txt, _cachedFg.ProcessName, _cachedFg.Title, Settings.MinDiaryRecordWords);
     }
 
     public void ToggleAutoSwitch()

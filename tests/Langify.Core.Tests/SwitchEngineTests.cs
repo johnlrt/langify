@@ -142,4 +142,119 @@ public class SwitchEngineTests
             File.Delete(tmp);
         }
     }
+
+    [Theory]
+    [InlineData("ghbdtn", InputLanguage.English, "привет")]
+    [InlineData("gjrf", InputLanguage.English, "пока")]
+    [InlineData("cgfcb,j", InputLanguage.English, "спасибо")]
+    [InlineData("ghjuhfvvf", InputLanguage.English, "программа")]
+    [InlineData("rfr", InputLanguage.English, "как")]
+    [InlineData("xnj", InputLanguage.English, "что")]
+    [InlineData("ctujlyz", InputLanguage.English, "сегодня")]
+    [InlineData("pfdnhf", InputLanguage.English, "завтра")]
+    [InlineData("dxthf", InputLanguage.English, "вчера")]
+    [InlineData("[jhjij", InputLanguage.English, "хорошо")]
+    [InlineData(";bpym", InputLanguage.English, "жизнь")]
+    [InlineData(",eltn", InputLanguage.English, "будет")]
+    [InlineData("руддщ", InputLanguage.Russian, "hello")]
+    [InlineData("цщкдв", InputLanguage.Russian, "world")]
+    [InlineData("пщщв", InputLanguage.Russian, "good")]
+    [InlineData("ьщктштп", InputLanguage.Russian, "morning")]
+    [InlineData("сщву", InputLanguage.Russian, "code")]
+    [InlineData("знерщт", InputLanguage.Russian, "python")]
+    [InlineData("цштвщцы", InputLanguage.Russian, "windows")]
+    [InlineData("ыуеештпы", InputLanguage.Russian, "settings")]
+    [InlineData("кудуфыу", InputLanguage.Russian, "release")]
+    [InlineData("ашду", InputLanguage.Russian, "file")]
+    [InlineData("еуче", InputLanguage.Russian, "text")]
+    public void InstantMidWord_SwitchesBeforeWordBoundary(string fullWrongWord, InputLanguage lang, string expectedFullWord)
+    {
+        var engine = CreateEngine();
+        bool switchedMidWord = false;
+        int switchIndex = -1;
+        string convertedResult = "";
+
+        for (int len = 1; len <= fullWrongWord.Length; len++)
+        {
+            string prefix = fullWrongWord[..len];
+            var dec = engine.EvaluateWord(prefix, lang, isWordBoundary: false, dontConvertCapitals: false);
+            if (dec.ShouldSwitch)
+            {
+                switchedMidWord = true;
+                switchIndex = len;
+                string remainder = fullWrongWord[len..];
+                string remainderConv = lang == InputLanguage.English
+                    ? Langify.Core.Layout.LayoutMapper.ConvertEnToRu(remainder)
+                    : Langify.Core.Layout.LayoutMapper.ConvertRuToEn(remainder);
+                convertedResult = dec.ConvertedText + remainderConv;
+                break;
+            }
+        }
+
+        Assert.True(switchedMidWord, $"Expected '{fullWrongWord}' to switch INSTANTLY mid-word before Space!");
+        Assert.True(switchIndex <= fullWrongWord.Length, "Switch index invalid");
+        Assert.Equal(expectedFullWord, convertedResult);
+    }
+
+    [Theory]
+    [InlineData("hello", InputLanguage.English)]
+    [InlineData("world", InputLanguage.English)]
+    [InlineData("morning", InputLanguage.English)]
+    [InlineData("windows", InputLanguage.English)]
+    [InlineData("settings", InputLanguage.English)]
+    [InlineData("computer", InputLanguage.English)]
+    [InlineData("keyboard", InputLanguage.English)]
+    [InlineData("language", InputLanguage.English)]
+    [InlineData("program", InputLanguage.English)]
+    [InlineData("application", InputLanguage.English)]
+    [InlineData("function", InputLanguage.English)]
+    [InlineData("variable", InputLanguage.English)]
+    [InlineData("return", InputLanguage.English)]
+    [InlineData("string", InputLanguage.English)]
+    [InlineData("python", InputLanguage.English)]
+    [InlineData("github", InputLanguage.English)]
+    [InlineData("release", InputLanguage.English)]
+    [InlineData("привет", InputLanguage.Russian)]
+    [InlineData("пока", InputLanguage.Russian)]
+    [InlineData("спасибо", InputLanguage.Russian)]
+    [InlineData("программа", InputLanguage.Russian)]
+    [InlineData("сегодня", InputLanguage.Russian)]
+    [InlineData("завтра", InputLanguage.Russian)]
+    [InlineData("вчера", InputLanguage.Russian)]
+    [InlineData("хорошо", InputLanguage.Russian)]
+    [InlineData("жизнь", InputLanguage.Russian)]
+    [InlineData("будет", InputLanguage.Russian)]
+    [InlineData("человек", InputLanguage.Russian)]
+    [InlineData("работа", InputLanguage.Russian)]
+    [InlineData("компьютер", InputLanguage.Russian)]
+    [InlineData("клавиатура", InputLanguage.Russian)]
+    [InlineData("раскладка", InputLanguage.Russian)]
+    [InlineData("настройки", InputLanguage.Russian)]
+    [InlineData("дневник", InputLanguage.Russian)]
+    public void InstantMidWord_NeverFalselySwitchesValidWords(string validWord, InputLanguage lang)
+    {
+        var engine = CreateEngine();
+        for (int len = 1; len <= validWord.Length; len++)
+        {
+            string prefix = validWord[..len];
+            var decMid = engine.EvaluateWord(prefix, lang, isWordBoundary: false);
+            Assert.False(decMid.ShouldSwitch, $"False positive mid-word switch on '{prefix}' (from '{validWord}'): {decMid.Reason}");
+        }
+        var decEnd = engine.EvaluateWord(validWord, lang, isWordBoundary: true);
+        Assert.False(decEnd.ShouldSwitch, $"False positive boundary switch on '{validWord}': {decEnd.Reason}");
+    }
+
+    [Fact]
+    public void Performance_Evaluates100WordsUnder50Ms()
+    {
+        var engine = CreateEngine();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < 100; i++)
+        {
+            engine.EvaluateWord("ghbdtn", InputLanguage.English, false);
+            engine.EvaluateWord("hello", InputLanguage.English, true);
+        }
+        sw.Stop();
+        Assert.True(sw.ElapsedMilliseconds < 50, $"Too slow: {sw.ElapsedMilliseconds} ms");
+    }
 }

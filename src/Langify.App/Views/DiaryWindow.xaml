@@ -7,6 +7,9 @@
     <Window.InputBindings>
         <KeyBinding Key="S" Modifiers="Control" Command="{x:Static ApplicationCommands.Save}" />
         <KeyBinding Key="F" Modifiers="Control" Command="{x:Static ApplicationCommands.Find}" />
+        <KeyBinding Key="Left" Modifiers="Control" Command="{x:Static NavigationCommands.PreviousPage}" />
+        <KeyBinding Key="Right" Modifiers="Control" Command="{x:Static NavigationCommands.NextPage}" />
+        <KeyBinding Key="G" Modifiers="Control" Command="{x:Static NavigationCommands.BrowseHome}" />
         <KeyBinding Key="F5" Command="{x:Static NavigationCommands.Refresh}" />
     </Window.InputBindings>
     <DockPanel>
@@ -25,12 +28,20 @@
                 <MenuItem Header="Предыдущая дата" InputGestureText="Ctrl+Left" Click="OnPrevDateClick" />
                 <MenuItem Header="Следующая дата" InputGestureText="Ctrl+Right" Click="OnNextDateClick" />
                 <Separator />
+                <MenuItem Header="Выбрать период..." InputGestureText="Ctrl+G" Click="OnFocusPeriodClick" />
                 <MenuItem Header="Показать все записи" Click="OnShowAllClick" />
+                <Separator />
+                <MenuItem x:Name="MenuToolbar" Header="Панель инструментов" IsCheckable="True" IsChecked="True" Click="OnToggleViewBars" />
+                <MenuItem x:Name="MenuStatusBar" Header="Строка состояния" IsCheckable="True" IsChecked="True" Click="OnToggleViewBars" />
+                <Separator />
                 <MenuItem Header="Обновить" InputGestureText="F5" Click="OnRefreshClick" />
+            </MenuItem>
+            <MenuItem Header="_Справка">
+                <MenuItem Header="О программе" Click="OnAboutClick" />
             </MenuItem>
         </Menu>
 
-        <ToolBarTray DockPanel.Dock="Top">
+        <ToolBarTray x:Name="MainToolBarTray" DockPanel.Dock="Top">
             <ToolBar>
                 <Button Content="◀ Пред. дата" Click="OnPrevDateClick" />
                 <Button Content="След. дата ▶" Click="OnNextDateClick" />
@@ -46,7 +57,7 @@
             </ToolBar>
         </ToolBarTray>
 
-        <StatusBar DockPanel.Dock="Bottom">
+        <StatusBar x:Name="MainStatusBar" DockPanel.Dock="Bottom">
             <StatusBarItem>
                 <TextBlock x:Name="StatusText" Text="Готово" />
             </StatusBarItem>
