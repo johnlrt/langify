@@ -1,0 +1,29 @@
+<Window x:Class="Langify.App.Views.LayoutsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Настройка раскладок Langify"
+        Width="480" Height="370"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="NoResize">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <TextBlock Grid.Row="0" TextWrapping="Wrap" Margin="0,0,0,10">
+            Выберите, какую системную раскладку использовать вместо русской, а какую вместо английской (US).
+        </TextBlock>
+        <ListBox x:Name="LayoutsList" Grid.Row="1" SelectionChanged="OnLayoutSelected" Margin="0,0,0,10" />
+        <StackPanel Grid.Row="2" Margin="0,0,0,10">
+            <RadioButton x:Name="UseAsRussianRadio" Content="Использовать вместо русской раскладки" Margin="0,2" Click="OnRoleChanged" />
+            <RadioButton x:Name="UseAsEnglishRadio" Content="Использовать вместо английской (США) раскладки" Margin="0,2" Click="OnRoleChanged" />
+            <RadioButton x:Name="DoNotSwitchRadio" Content="Не переключать в эту раскладку" Margin="0,2" Click="OnRoleChanged" />
+        </StackPanel>
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Применить" Width="90" Height="28" Margin="0,0,8,0" IsDefault="True" Click="OnApplyClick" />
+            <Button Content="Отмена" Width="90" Height="28" IsCancel="True" Click="OnCancelClick" />
+        </StackPanel>
+    </Grid>
+</Window>

@@ -1,0 +1,170 @@
+using Langify.Core.Layout;
+using Langify.Core.Models;
+
+namespace Langify.Core.Switching;
+
+/// <summary>
+/// Phonotactic &amp; n-gram language plausibility scorer for EN vs RU.
+/// Used both alongside rule tables and as fallback when no explicit rule hits.
+/// </summary>
+public sealed class LanguageScorer
+{
+    private static readonly HashSet<string> CommonEnBigrams = new(StringComparer.Ordinal)
+    {
+        "th","he","in","er","an","re","on","at","en","nd","ti","es","or","te","of","ed","is","it","al","ar",
+        "st","to","nt","ng","se","ha","as","ou","io","le","ve","co","me","de","hi","ri","ro","ic","ne","ea",
+        "ra","ce","li","ch","ll","be","ma","si","om","ur","ca","el","ta","la","ns","di","fo","ho","pe","ec",
+        "pr","no","ct","us","ac","ot","il","tr","ly","nc","et","ut","ss","so","rs","un","lo","wa","ge","ie",
+        "wh","ee","wi","em","ad","ol","rt","po","we","na","ul","ni","ts","mo","ow","pa","ai","sh","pl","ig",
+        "id","ev","bl","ke","os","im","ov","ex","ep","ck","oo","qu","ph","gr","cr","br","fr","dr","sp","sw"
+    };
+
+    private static readonly HashSet<string> CommonRuBigrams = new(StringComparer.Ordinal)
+    {
+        "ст","но","то","на","ен","ов","ни","ра","ко","ро","во","по","ос","не","ре","пр","го","ор","ер","ал",
+        "ет","ли","та","те","от","ес","ка","ин","он","ва","ел","ат","ом","де","ан","од","ла","ри","ие","ло",
+        "ть","ле","ск","ак","ль","об","ол","ве","до","за","ны","тр","ит","их","ем","да","не","ам","вы","пр",
+        "ии","ти","ми","ед","ся","сл","ис","ок","со","ас","ви","че","ме","мо","им","ей","ся","бо","ег","не",
+        "ые","ый","ой","ая","ое","ия","ья","ье","щу","чи","жи","ши","ча","ша","ща","пр","вс","кт","гд","чт"
+    };
+
+    private static readonly HashSet<string> ImpossibleEnBigrams = new(StringComparer.Ordinal)
+    {
+        "jq","jx","jz","qj","qx","qz","xj","zx","zq","bx","cj","fq","fv","fx","fz","gx","hx","jb","jc","jd",
+        "jf","jg","jh","jk","jl","jm","jn","jp","jr","js","jt","jv","jw","jx","jy","jz","kx","kz","mx","mz",
+        "px","pz","qb","qc","qd","qf","qg","qh","qi","qj","qk","ql","qm","qn","qo","qp","qr","qs","qt","qv",
+        "qw","qx","qy","qz","sx","vb","vf","vj","vk","vm","vn","vp","vq","vt","vw","vx","vz","wx","wz","xb",
+        "xd","xf","xg","xj","xk","xl","xm","xn","xq","xr","xs","xv","xw","xz","yb","yg","yj","yk","yn","yp",
+        "yq","yv","yw","yx","yz","zb","zd","zf","zg","zh","zj","zk","zm","zn","zp","zq","zr","zs","zt","zv"
+    };
+
+    // Note: some above like "zh" occur in Russian translit ("zhurnal") or "yn" ("sync"), so keep truly impossible EN keyboard sequences:
+    private static readonly HashSet<string> HardImpossibleEnBigrams = new(StringComparer.Ordinal)
+    {
+        "jq","jx","jz","qj","qx","qz","zx","zq","bx","cj","fq","fv","fx","fz","gx","hx","jb","jc","jd",
+        "jf","jg","jh","jk","jl","jm","jn","jp","jr","js","jt","jv","jw","jy","kx","kz","mx","pz",
+        "qb","qc","qd","qf","qg","qh","qi","qk","ql","qm","qn","qo","qp","qr","qs","qt","qv","qw","qy",
+        "vf","vj","vk","vq","vx","vz","wx","wz","xf","xj","xk","xq","xv","xz","yj","yq","zj","zk","zq","zv"
+    };
+
+    private static readonly HashSet<string> HardImpossibleRuBigrams = new(StringComparer.Ordinal)
+    {
+        "аъ","аь","аы","еъ","еь","еы","ёъ","ёь","ёы","иъ","иь","иы","оъ","оь","оы","уъ","уь","уы",
+        "ыъ","ыь","ыы","эъ","эь","эы","юъ","юь","юы","яъ","яь","яы",
+        "ъа","ъб","ъв","ъг","ъд","ъж","ъз","ъи","ъй","ък","ъл","ъм","ън","ъо","ъп","ър","ъс","ът","ъу",
+        "ъф","ъх","ъц","ъч","ъш","ъщ","ъъ","ъы","ъь","ъэ",
+        "ьь","ьъ","ьы","ьэ","йъ","йь","йы","йй","щъ","щы","жъ","жы","шъ","шы","чъ","чы","цъ","цй",
+        "фй","гй","кй","хй","жй","шй","щй","чй","пй","тй","вй","дй","зй","бй","сй","лй","мй","нй","рй"
+    };
+
+    private static readonly HashSet<char> RuVowels = new() { 'а', 'е', 'ё', 'и', 'о', 'у', 'ы', 'э', 'ю', 'я' };
+    private static readonly HashSet<char> EnVowels = new() { 'a', 'e', 'i', 'o', 'u', 'y' };
+
+    public double ScoreEnglish(string word)
+    {
+        if (string.IsNullOrEmpty(word)) return -100;
+        string low = word.ToLowerInvariant();
+        double score = 0;
+        int letters = 0;
+        int vowels = 0;
+
+        foreach (char c in low)
+        {
+            if (LayoutMapper.IsAsciiLetter(c))
+            {
+                letters++;
+                if (EnVowels.Contains(c)) vowels++;
+            }
+            else if (c is '[' or ']' or ';' or '\'' or ',' or '.' or '`' or '{' or '}' or ':' or '"')
+            {
+                // Punctuation inside middle of word is strong signal of Russian typed on EN layout (х, ъ, ж, э, б, ю, ё)
+                score -= 4.5;
+            }
+            else if (LayoutMapper.IsCyrillicLetter(c))
+            {
+                score -= 6.0;
+            }
+        }
+
+        if (letters == 0) return score;
+
+        for (int i = 0; i < low.Length - 1; i++)
+        {
+            string bg = low.Substring(i, 2);
+            if (HardImpossibleEnBigrams.Contains(bg)) score -= 4.5;
+            else if (CommonEnBigrams.Contains(bg)) score += 1.6;
+        }
+
+        if (letters >= 3 && vowels == 0) score -= 4.0;
+        return score;
+    }
+
+    public double ScoreRussian(string word)
+    {
+        if (string.IsNullOrEmpty(word)) return -100;
+        string low = word.ToLowerInvariant();
+        double score = 0;
+        int letters = 0;
+        int vowels = 0;
+
+        foreach (char c in low)
+        {
+            if (LayoutMapper.IsCyrillicLetter(c))
+            {
+                letters++;
+                if (RuVowels.Contains(c)) vowels++;
+            }
+            else if (LayoutMapper.IsAsciiLetter(c))
+            {
+                score -= 6.0;
+            }
+        }
+
+        if (letters == 0) return score;
+
+        for (int i = 0; i < low.Length - 1; i++)
+        {
+            string bg = low.Substring(i, 2);
+            if (HardImpossibleRuBigrams.Contains(bg)) score -= 5.0;
+            else if (CommonRuBigrams.Contains(bg)) score += 1.6;
+        }
+
+        // Words starting with ъ or ь or ы are impossible in Russian
+        if (low[0] is 'ъ' or 'ь' or 'ы') score -= 6.0;
+        if (letters >= 3 && vowels == 0) score -= 4.0;
+        return score;
+    }
+
+    public bool ShouldSwitchByScore(string word, InputLanguage currentLang, out string converted, out InputLanguage targetLang)
+    {
+        converted = word;
+        targetLang = currentLang;
+        if (word.Length < 3) return false;
+
+        if (currentLang == InputLanguage.English || (currentLang == InputLanguage.Unknown && LayoutMapper.DetectScript(word) == ScriptType.English))
+        {
+            string candidate = LayoutMapper.ConvertEnToRu(word);
+            double curScore = ScoreEnglish(word);
+            double candScore = ScoreRussian(candidate);
+            if (candScore - curScore >= 3.2 && candScore > 0)
+            {
+                converted = candidate;
+                targetLang = InputLanguage.Russian;
+                return true;
+            }
+        }
+        else if (currentLang == InputLanguage.Russian || (currentLang == InputLanguage.Unknown && LayoutMapper.DetectScript(word) == ScriptType.Russian))
+        {
+            string candidate = LayoutMapper.ConvertRuToEn(word);
+            double curScore = ScoreRussian(word);
+            double candScore = ScoreEnglish(candidate);
+            if (candScore - curScore >= 3.2 && candScore > 0)
+            {
+                converted = candidate;
+                targetLang = InputLanguage.English;
+                return true;
+            }
+        }
+        return false;
+    }
+}

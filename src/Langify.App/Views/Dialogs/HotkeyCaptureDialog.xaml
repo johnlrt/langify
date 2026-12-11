@@ -1,0 +1,29 @@
+<Window x:Class="Langify.App.Views.Dialogs.HotkeyCaptureDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Выбор комбинации клавиш"
+        Width="370" Height="205"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        PreviewKeyDown="OnPreviewKeyDown">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <GroupBox Grid.Row="0" Header="Действие" Margin="0,0,0,8" Padding="8">
+            <TextBlock x:Name="ActionNameText" TextWrapping="Wrap" />
+        </GroupBox>
+        <GroupBox Grid.Row="1" Header="Комбинация (нажмите клавиши или «Очистить»)" Margin="0,0,0,12" Padding="8">
+            <DockPanel>
+                <Button Content="Очистить" Padding="8,2" DockPanel.Dock="Right" Margin="8,0,0,0" Click="OnClearClick" />
+                <TextBox x:Name="ComboDisplayBox" IsReadOnly="True" Padding="4" />
+            </DockPanel>
+        </GroupBox>
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="OK" Width="85" Height="26" Margin="0,0,8,0" Click="OnOkClick" />
+            <Button Content="Отмена" Width="85" Height="26" IsCancel="True" />
+        </StackPanel>
+    </Grid>
+</Window>

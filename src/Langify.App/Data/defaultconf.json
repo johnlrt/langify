@@ -1,0 +1,57 @@
+{
+  "switcher": {
+    "no_trigger_apps": [],
+    "use_paste": [
+      "icq.exe",
+      "lingvo",
+      "telegram",
+      "viber",
+      "whatsapp",
+      "discord.exe",
+      "slack.exe"
+    ],
+    "unhook": [
+      "gta_sa.exe",
+      "gtaiv.exe",
+      "gta-vc.exe",
+      "gta5.exe",
+      "starcraft.exe",
+      "sc2.exe",
+      "Hearthstone.exe",
+      "Syberia3.exe",
+      "Crysis3.exe",
+      "war3.exe",
+      "wow.exe",
+      "wow-64.exe",
+      "cs2.exe",
+      "dota2.exe"
+    ],
+    "deactivate_menu": [
+      { "path": "YandexBrowser", "mode": "with_escape" },
+      { "path": "chrome.exe", "mode": "with_escape" },
+      { "path": "msedge.exe", "mode": "with_escape" },
+      { "path": "WINWORD.EXE", "mode": "off" },
+      { "path": "EXCEL.EXE", "mode": "off" },
+      { "path": "OUTLOOK.EXE", "mode": "off" }
+    ],
+    "use_special_copy_paste": [
+      { "path": "wish.exe" },
+      { "path": "atom.exe", "delay": 100 }
+    ],
+    "use_hotkey_switching": {
+      "win10": [
+        { "path": "after effects" },
+        { "path": "aftereffects" },
+        { "path": "devenv.exe" },
+        { "path": "WINWORD.EXE", "delay": 30 },
+        { "path": "outlook.exe" },
+        { "path": "premiere" },
+        { "path": "thunderbird" },
+        { "path": "skype" }
+      ]
+    }
+  },
+  "hook": {
+    "patch_layout_funcs": [ "win10" ]
+  }
+}

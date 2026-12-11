@@ -1,0 +1,24 @@
+<Window x:Class="Langify.App.Views.AboutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="О программе Langify"
+        Width="400" Height="270"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="NoResize">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <StackPanel Grid.Row="0" HorizontalAlignment="Center" Margin="0,0,0,12">
+            <TextBlock Text="Langify" FontSize="24" FontWeight="Bold" Foreground="#1F5FBF" HorizontalAlignment="Center" />
+            <TextBlock Text="Версия 1.0.0 (.NET 8 WPF)" FontSize="12" Foreground="#666666" HorizontalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Grid.Row="1" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" FontSize="13">
+            Автоматический переключатель раскладки клавиатуры, автозамена, транслитерация,
+            коррекция регистра, история буфера обмена, перевод чисел в текст и зашифрованный дневник.
+        </TextBlock>
+        <Button Grid.Row="2" Content="OK" Width="90" Height="28" HorizontalAlignment="Center" IsDefault="True" Click="OnOkClick" />
+    </Grid>
+</Window>

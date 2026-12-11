@@ -1,0 +1,350 @@
+<Window x:Class="Langify.App.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Настройки Langify"
+        Width="780" Height="560"
+        MinWidth="700" MinHeight="500"
+        WindowStartupLocation="CenterScreen">
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="210" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <TreeView x:Name="NavTree" Grid.Row="0" Grid.Column="0" Margin="0,0,12,0"
+                  SelectedItemChanged="OnNavSelected">
+            <TreeViewItem Header="Общие" Tag="General" IsSelected="True" />
+            <TreeViewItem Header="Правила переключения" Tag="Rules" />
+            <TreeViewItem Header="Автозамена" Tag="AutoReplace" />
+            <TreeViewItem Header="Горячие клавиши" Tag="Hotkeys" />
+            <TreeViewItem Header="Транслитерация" Tag="Translit" />
+            <TreeViewItem Header="Программы-исключения" Tag="Exclusions" />
+            <TreeViewItem Header="Дневник" Tag="Diary" />
+            <TreeViewItem Header="Звуки" Tag="Sounds" />
+            <TreeViewItem Header="Устранение проблем" Tag="Troubleshooting" />
+            <TreeViewItem Header="Поиск" Tag="Search" />
+        </TreeView>
+
+        <Border Grid.Row="0" Grid.Column="1" BorderBrush="#D0D7DE" BorderThickness="1" CornerRadius="4" Padding="14">
+            <Grid>
+                <!-- 1. General -->
+                <ScrollViewer x:Name="PageGeneral" Visibility="Visible" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <TextBlock Text="Общие настройки" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10" />
+                        <CheckBox x:Name="ChkRunAtStartup" Content="Запускать при старте Windows" Margin="0,3" />
+                        <CheckBox x:Name="ChkRunElevated" Content="Запускать с правами администратора при старте Windows" Margin="0,3" />
+                        <CheckBox x:Name="ChkAutoSwitch" Content="Автопереключение раскладки" Margin="0,3" />
+                        <CheckBox x:Name="ChkShowTooltips" Content="Показывать всплывающие подсказки" Margin="0,3" />
+
+                        <GroupBox Header="Индикатор раскладки" Margin="0,10,0,0" Padding="8">
+                            <StackPanel>
+                                <CheckBox x:Name="ChkFloatingIndicator" Content="Показывать плавающий индикатор" Margin="0,2" />
+                                <CheckBox x:Name="ChkHideIndicator" Content="Скрывать плавающий индикатор после смены раскладки" Margin="0,2" />
+                                <CheckBox x:Name="ChkTrayFlags" Content="Сделать значок в трее в виде флагов стран" Margin="0,2" />
+                                <CheckBox x:Name="ChkFlagsColor" Content="Всегда показывать флаги в полную яркость" Margin="0,2" />
+                            </StackPanel>
+                        </GroupBox>
+
+                        <GroupBox Header="Исправления текста и клавиш" Margin="0,10,0,0" Padding="8">
+                            <StackPanel>
+                                <CheckBox x:Name="ChkFixAbbrev" Content="Исправлять аббревиатуры" Margin="0,2" />
+                                <CheckBox x:Name="ChkFixTwoUpper" Content="Исправлять две заглавные буквы в начале слова" Margin="0,2" />
+                                <CheckBox x:Name="ChkFixInverted" Content="Исправлять случайное нажатие Caps Lock" Margin="0,2" />
+                                <CheckBox x:Name="ChkDisableCaps" Content="Отключить кнопку Caps Lock" Margin="0,2" />
+                                <CheckBox x:Name="ChkScrollAsCaps" Content="Использовать Scroll Lock как Caps Lock" Margin="0,2" />
+                                <CheckBox x:Name="ChkDoubleSpaceComma" Content="Запятая по двойному нажатию клавиши Пробел" Margin="0,2" />
+                                <CheckBox x:Name="ChkDetectPasswords" Content="Не переключать пароли (эвристика и поля паролей)" Margin="0,2" />
+                            </StackPanel>
+                        </GroupBox>
+
+                        <GroupBox Header="Буфер обмена" Margin="0,10,0,0" Padding="8">
+                            <StackPanel>
+                                <CheckBox x:Name="ChkClipHistory" Content="Следить за буфером обмена (история)" Margin="0,2" />
+                                <CheckBox x:Name="ChkClipPersist" Content="Сохранять историю буфера обмена после перезагрузки" Margin="0,2" />
+                                <CheckBox x:Name="ChkClipResultDlg" Content="Показывать окно с результатами конвертации буфера" Margin="0,2" />
+                            </StackPanel>
+                        </GroupBox>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- 2. Rules -->
+                <Grid x:Name="PageRules" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" TextWrapping="Wrap" Margin="0,0,0,8">
+                        Правила автопереключения можно дополнять. Укажите, при наборе каких слов следует переключать раскладку, а при каких нет.
+                    </TextBlock>
+                    <DataGrid x:Name="RulesGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Сочетание" Binding="{Binding Pattern}" Width="*" />
+                            <DataGridTextColumn Header="Условие" Binding="{Binding MatchType}" Width="110" />
+                            <DataGridCheckBoxColumn Header="Регистр" Binding="{Binding CaseSensitive}" Width="70" />
+                            <DataGridTextColumn Header="Действие" Binding="{Binding Action}" Width="110" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,8">
+                        <Button Content="Добавить..." Padding="10,4" Margin="0,0,8,0" Click="OnAddRuleClick" />
+                        <Button Content="Изменить..." Padding="10,4" Margin="0,0,8,0" Click="OnEditRuleClick" />
+                        <Button Content="Удалить" Padding="10,4" Click="OnDeleteRuleClick" />
+                    </StackPanel>
+                    <StackPanel Grid.Row="3" Orientation="Horizontal" VerticalAlignment="Center">
+                        <CheckBox x:Name="ChkSuggestRule" Content="Предлагать добавить правило после" VerticalAlignment="Center" />
+                        <TextBox x:Name="TxtSuggestUndoCount" Width="36" Margin="6,0" TextAlignment="Center" />
+                        <TextBlock Text="отмен подряд" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- 3. AutoReplace -->
+                <Grid x:Name="PageAutoReplace" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" TextWrapping="Wrap" Margin="0,0,0,8">
+                        Укажите сокращение в поле «Что заменять», и при наборе оно будет заменено на текст из поля «На что заменять».
+                    </TextBlock>
+                    <DataGrid x:Name="AutoReplaceGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Что заменять" Binding="{Binding Trigger}" Width="140" />
+                            <DataGridTextColumn Header="На что заменять" Binding="{Binding Replacement}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,8">
+                        <Button Content="Добавить..." Padding="10,4" Margin="0,0,8,0" Click="OnAddReplaceClick" />
+                        <Button Content="Изменить..." Padding="10,4" Margin="0,0,8,0" Click="OnEditReplaceClick" />
+                        <Button Content="Удалить" Padding="10,4" Click="OnDeleteReplaceClick" />
+                    </StackPanel>
+                    <StackPanel Grid.Row="3">
+                        <CheckBox x:Name="ChkReplaceWrongLayout" Content="Заменять при наборе в другой раскладке" Margin="0,2" />
+                        <CheckBox x:Name="ChkReplaceTrayMenu" Content="Показывать список в меню Langify на панели задач" Margin="0,2" />
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <TextBlock Text="Заменять по:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <CheckBox x:Name="ChkReplaceEnterTab" Content="клавише «Enter» или «Tab»" Margin="0,0,12,0" />
+                            <CheckBox x:Name="ChkReplaceSpace" Content="клавише «Пробел»" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+
+                <!-- 4. Hotkeys -->
+                <Grid x:Name="PageHotkeys" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Text="Выберите действие и назначьте для него комбинацию клавиш:" Margin="0,0,0,6" />
+                    <DataGrid x:Name="HotkeysGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
+                              SelectionMode="Single" MouseDoubleClick="OnAssignHotkeyClick">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Действие" Binding="{Binding DisplayName}" Width="*" />
+                            <DataGridTextColumn Header="Комбинация" Binding="{Binding ComboDisplay}" Width="165" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,8">
+                        <Button Content="Назначить..." Padding="10,4" Margin="0,0,12,0" Click="OnAssignHotkeyClick" />
+                        <CheckBox x:Name="ChkDisableHotkeysOff" Content="Игнорировать горячие клавиши, если автопереключение неактивно" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <GroupBox Grid.Row="3" Header="Переключение раскладки" Padding="8">
+                        <StackPanel>
+                            <DockPanel Margin="0,2">
+                                <TextBlock Text="Переключать по:" Width="130" VerticalAlignment="Center" />
+                                <ComboBox x:Name="CmbPrimarySwitch" />
+                            </DockPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,6">
+                                <CheckBox x:Name="ChkOnlyRusEng" Content="Только русский/английский" Margin="0,0,16,0" />
+                                <CheckBox x:Name="ChkSingleLayout" Content="Единая раскладка" />
+                            </StackPanel>
+                            <DockPanel Margin="0,2">
+                                <TextBlock Text="Дополнительно по:" Width="130" VerticalAlignment="Center" />
+                                <ComboBox x:Name="CmbSecondarySwitch" />
+                            </DockPanel>
+                        </StackPanel>
+                    </GroupBox>
+                </Grid>
+
+                <!-- 5. Translit -->
+                <Grid x:Name="PageTranslit" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Text="Ниже приведены правила, задающие порядок транслитерации:" Margin="0,0,0,6" />
+                    <TabControl x:Name="TranslitTabs" Grid.Row="1">
+                        <TabItem Header="EN → RU">
+                            <Grid Margin="4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <DataGrid x:Name="TranslitEnGrid" AutoGenerateColumns="False" SelectionMode="Single">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Исходное" Binding="{Binding Source}" Width="*" />
+                                        <DataGridTextColumn Header="Результат" Binding="{Binding Target}" Width="*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                                <StackPanel Grid.Column="1" Margin="6,0,0,0">
+                                    <Button Content="+" Width="28" Margin="0,0,0,4" Click="OnAddTranslitEnClick" />
+                                    <Button Content="✕" Width="28" Margin="0,0,0,4" Click="OnDeleteTranslitEnClick" />
+                                    <Button Content="▲" Width="28" Margin="0,0,0,4" Click="OnMoveUpTranslitEnClick" />
+                                    <Button Content="▼" Width="28" Click="OnMoveDownTranslitEnClick" />
+                                </StackPanel>
+                            </Grid>
+                        </TabItem>
+                        <TabItem Header="RU → EN">
+                            <Grid Margin="4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <DataGrid x:Name="TranslitRuGrid" AutoGenerateColumns="False" SelectionMode="Single">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Исходное" Binding="{Binding Source}" Width="*" />
+                                        <DataGridTextColumn Header="Результат" Binding="{Binding Target}" Width="*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                                <StackPanel Grid.Column="1" Margin="6,0,0,0">
+                                    <Button Content="+" Width="28" Margin="0,0,0,4" Click="OnAddTranslitRuClick" />
+                                    <Button Content="✕" Width="28" Margin="0,0,0,4" Click="OnDeleteTranslitRuClick" />
+                                    <Button Content="▲" Width="28" Margin="0,0,0,4" Click="OnMoveUpTranslitRuClick" />
+                                    <Button Content="▼" Width="28" Click="OnMoveDownTranslitRuClick" />
+                                </StackPanel>
+                            </Grid>
+                        </TabItem>
+                    </TabControl>
+                </Grid>
+
+                <!-- 6. Exclusions -->
+                <Grid x:Name="PageExclusions" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Text="Программы, в которых отключается автопереключение раскладки:" Margin="0,0,0,6" />
+                    <TabControl x:Name="ExclusionsTabs" Grid.Row="1">
+                        <TabItem Header="По файлу приложения">
+                            <ListBox x:Name="ExclAppsList" Margin="4" />
+                        </TabItem>
+                        <TabItem Header="По папке с программами">
+                            <ListBox x:Name="ExclFoldersList" Margin="4" />
+                        </TabItem>
+                        <TabItem Header="По заголовку окна">
+                            <ListBox x:Name="ExclTitlesList" Margin="4" />
+                        </TabItem>
+                    </TabControl>
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,0">
+                        <Button Content="Добавить..." Padding="10,4" Margin="0,0,8,0" Click="OnAddExclusionClick" />
+                        <Button Content="Удалить" Padding="10,4" Click="OnDeleteExclusionClick" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- 7. Diary -->
+                <StackPanel x:Name="PageDiary" Visibility="Collapsed">
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,10">
+                        В дневнике сохраняются тексты, набираемые на клавиатуре и (опционально) попадающие в буфер обмена.
+                    </TextBlock>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <CheckBox x:Name="ChkEnableDiary" Content="Вести дневник" VerticalAlignment="Center" Margin="0,0,16,0" />
+                        <Button Content="Установить пароль..." Padding="10,4" Click="OnSetDiaryPasswordClick" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,4">
+                        <TextBlock Text="Сохранять записи от" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBox x:Name="TxtMinDiaryWords" Width="45" TextAlignment="Center" />
+                        <TextBlock Text="слов" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,4">
+                        <CheckBox x:Name="ChkDiaryRetention" Content="Удалять записи старше" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBox x:Name="TxtDiaryDays" Width="45" TextAlignment="Center" />
+                        <TextBlock Text="дней" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    </StackPanel>
+                    <CheckBox x:Name="ChkDiaryInExcl" Content="Вести дневник в программах-исключениях" Margin="0,6,0,4" />
+                    <CheckBox x:Name="ChkAutoSaveClipDiary" Content="Автоматически сохранять содержимое буфера обмена" Margin="0,6,0,2" />
+                    <CheckBox x:Name="ChkAutoSaveClipDiaryExcl" Content="В том числе в программах-исключениях" Margin="20,2,0,12" />
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="Открыть дневник" Padding="12,5" Margin="0,0,10,0" Click="OnOpenDiaryClick" />
+                        <Button Content="Очистить дневник" Padding="12,5" Click="OnClearDiaryClick" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- 8. Sounds -->
+                <Grid x:Name="PageSounds" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Text="Выберите события, которые необходимо озвучивать:" Margin="0,0,0,6" />
+                    <DataGrid x:Name="SoundsGrid" Grid.Row="1" AutoGenerateColumns="False" SelectionMode="Single">
+                        <DataGrid.Columns>
+                            <DataGridCheckBoxColumn Header="Вкл" Binding="{Binding Enabled}" Width="45" />
+                            <DataGridTextColumn Header="Событие" Binding="{Binding DisplayName}" Width="*" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Файл" Binding="{Binding FileName}" Width="120" IsReadOnly="True" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,0">
+                        <Button Content="Изменить..." Padding="10,4" Margin="0,0,6,0" Click="OnBrowseSoundClick" />
+                        <Button Content="Проиграть" Padding="10,4" Margin="0,0,6,0" Click="OnPlaySoundClick" />
+                        <Button Content="По умолчанию" Padding="10,4" Margin="0,0,12,0" Click="OnResetSoundsClick" />
+                        <CheckBox x:Name="ChkAllSounds" Content="Звуковые эффекты включены" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- 9. Troubleshooting -->
+                <ScrollViewer x:Name="PageTroubleshooting" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <GroupBox Header="Не переключать раскладку, если перед вводом были нажаты" Padding="8">
+                            <UniformGrid Columns="2">
+                                <CheckBox x:Name="ChkRestrBackspace" Content="Backspace" Margin="0,2" />
+                                <CheckBox x:Name="ChkRestrDown" Content="Стрелка вниз" Margin="0,2" />
+                                <CheckBox x:Name="ChkRestrLeft" Content="Стрелка влево" Margin="0,2" />
+                                <CheckBox x:Name="ChkRestrDelete" Content="Delete" Margin="0,2" />
+                                <CheckBox x:Name="ChkRestrRight" Content="Стрелка вправо" Margin="0,2" />
+                                <CheckBox x:Name="ChkRestrManualLang" Content="Вы сменили раскладку" Margin="0,2" />
+                                <CheckBox x:Name="ChkRestrUp" Content="Стрелка вверх" Margin="0,2" />
+                            </UniformGrid>
+                        </GroupBox>
+                        <GroupBox Header="Дополнительно" Margin="0,10,0,0" Padding="8">
+                            <StackPanel>
+                                <CheckBox x:Name="ChkOnlyRusEngInput" Content="Учитывать ввод только в русской и английской раскладках" Margin="0,3" />
+                                <CheckBox x:Name="ChkAutoSwitchRusEng" Content="Автопереключение между русской и английской раскладкой" Margin="0,3" />
+                                <CheckBox x:Name="ChkDontSwitchTabEnter" Content="Не переключать раскладку по клавишам «Tab» и «Enter»" Margin="0,3" />
+                                <CheckBox x:Name="ChkDontInteractExcl" Content="Не взаимодействовать с программами-исключениями" Margin="0,3" />
+                                <CheckBox x:Name="ChkFullUnhook" Content="Отключать перехват клавиатуры при паузе автопереключения" Margin="0,3" />
+                                <CheckBox x:Name="ChkStoreLocal" Content="Хранить данные пользователя в папке Langify (portable)" Margin="0,3" />
+                                <Button Content="Настройка раскладок (псевдонимы)..." HorizontalAlignment="Left" Margin="0,8,0,0" Padding="10,4" Click="OnOpenLayoutsClick" />
+                            </StackPanel>
+                        </GroupBox>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- 10. Search -->
+                <StackPanel x:Name="PageSearch" Visibility="Collapsed">
+                    <TextBlock Text="Поиск слова" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,10">
+                        Вы можете искать слово, набранное в любой программе, дважды кликнув по нему.
+                    </TextBlock>
+                    <CheckBox x:Name="ChkDoubleClickSearch" Content="Включить поиск слова по двойному клику" Margin="0,0,0,10" />
+                    <TextBlock Text="URL поисковой системы ({0} — запрос):" Margin="0,0,0,4" />
+                    <TextBox x:Name="TxtSearchUrl" Padding="4" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="OK" Width="90" Height="28" Margin="0,0,8,0" IsDefault="True" Click="OnOkClick" />
+            <Button Content="Отмена" Width="90" Height="28" Margin="0,0,8,0" IsCancel="True" />
+            <Button Content="Применить" Width="90" Height="28" Click="OnApplyClick" />
+        </StackPanel>
+    </Grid>
+</Window>
