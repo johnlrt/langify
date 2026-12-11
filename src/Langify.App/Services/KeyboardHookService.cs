@@ -23,6 +23,7 @@ public sealed class KeyboardHookService : IDisposable
     private readonly Func<bool> _isInjecting;
     private readonly Func<HotkeyModifiers, int, bool> _tryHandleHotkey;
     private readonly Func<KeyTypedArgs, bool> _tryProcessKeySync;
+    private readonly Action? _onBufferResetSync;
 
     private NativeMethods.LowLevelHookProc? _kbdProc;
     private NativeMethods.LowLevelHookProc? _mouseProc;
@@ -46,13 +47,15 @@ public sealed class KeyboardHookService : IDisposable
         Func<AppSettings> getSettings,
         Func<bool> isInjecting,
         Func<HotkeyModifiers, int, bool> tryHandleHotkey,
-        Func<KeyTypedArgs, bool> tryProcessKeySync)
+        Func<KeyTypedArgs, bool> tryProcessKeySync,
+        Action? onBufferResetSync = null)
     {
         _dispatcher = dispatcher;
         _getSettings = getSettings;
         _isInjecting = isInjecting;
         _tryHandleHotkey = tryHandleHotkey;
         _tryProcessKeySync = tryProcessKeySync;
+        _onBufferResetSync = onBufferResetSync;
     }
 
     public void InstallHooks()
@@ -179,6 +182,11 @@ public sealed class KeyboardHookService : IDisposable
                     if (args != null && _tryProcessKeySync(args))
                         return (IntPtr)1; // Swallowed trigger keystroke so atomic replacement has zero race!
                 }
+                else
+                {
+                    // Shortcuts like Ctrl+A, Ctrl+V, Ctrl+X, Ctrl+Z, Ctrl+Backspace, Alt+Tab invalidate current word buffer
+                    _onBufferResetSync?.Invoke();
+                }
             }
         }
         return NativeMethods.CallNextHookEx(_kbdHookId, nCode, wParam, lParam);
@@ -188,6 +196,7 @@ public sealed class KeyboardHookService : IDisposable
     {
         if (nCode >= 0 && wParam.ToInt32() == NativeMethods.WM_LBUTTONDOWN)
         {
+            _onBufferResetSync?.Invoke();
             var ms = Marshal.PtrToStructure<NativeMethods.MSLLHOOKSTRUCT>(lParam);
             var now = DateTime.UtcNow;
             uint dblMs = NativeMethods.GetDoubleClickTime();

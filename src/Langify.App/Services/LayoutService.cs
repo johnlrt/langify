@@ -92,6 +92,38 @@ public sealed class LayoutService
         return InputLanguage.Other;
     }
 
+    public KeyboardLayoutInfo? FindMatchingLayout(InputLanguage target, AppSettings settings)
+    {
+        var layouts = GetInstalledLayouts();
+        return target switch
+        {
+            InputLanguage.Russian => layouts.FirstOrDefault(l => l.LayoutId == settings.RusLayoutAlias)
+                                     ?? layouts.FirstOrDefault(l => l.LangId == 0x0419),
+            InputLanguage.English => layouts.FirstOrDefault(l => l.LayoutId == settings.EngLayoutAlias)
+                                     ?? layouts.FirstOrDefault(l => (l.LangId & 0xFF) == 0x09),
+            _ => null
+        };
+    }
+
+    public void PostLayoutChangeNonBlocking(InputLanguage target, AppSettings settings)
+    {
+        IntPtr fg = NativeMethods.GetForegroundWindow();
+        if (fg == IntPtr.Zero) return;
+
+        var current = GetForegroundLayout(settings);
+        if (ClassifyLanguage(current, settings) == target)
+            return;
+
+        var match = FindMatchingLayout(target, settings);
+        if (match == null) return;
+
+        IntPtr focused = GetFocusedWindowHandle(out _);
+        if (focused != IntPtr.Zero)
+            NativeMethods.PostMessage(focused, NativeMethods.WM_INPUTLANGCHANGEREQUEST, (IntPtr)1, match.Hkl);
+        if (fg != focused)
+            NativeMethods.PostMessage(fg, NativeMethods.WM_INPUTLANGCHANGEREQUEST, (IntPtr)1, match.Hkl);
+    }
+
     public void SwitchForegroundToLanguage(InputLanguage target, AppSettings settings, bool viaSystemHotkey = false)
     {
         IntPtr fg = NativeMethods.GetForegroundWindow();
@@ -102,7 +134,7 @@ public sealed class LayoutService
             return;
 
         var layouts = GetInstalledLayouts();
-        KeyboardLayoutInfo? match = target switch
+        var match = target switch
         {
             InputLanguage.Russian => layouts.FirstOrDefault(l => l.LayoutId == settings.RusLayoutAlias)
                                      ?? layouts.FirstOrDefault(l => l.LangId == 0x0419),

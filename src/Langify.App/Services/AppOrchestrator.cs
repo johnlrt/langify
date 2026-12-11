@@ -44,6 +44,8 @@ public sealed class AppOrchestrator : IDisposable
     private bool _lastWasSpace;
     private bool _isUnhookedForExcludedApp;
     private IntPtr _lastHwnd;
+    private IntPtr _cachedInfoHwnd;
+    private IntPtr _lastPolledHwnd;
     private string _lastLangCode = "EN";
     private InputLanguage _lastLang = InputLanguage.English;
     private DateTime _ignoreLangChangeUntilUtc = DateTime.MinValue;
@@ -102,10 +104,10 @@ public sealed class AppOrchestrator : IDisposable
             () => Settings,
             () => TextService.IsInjecting,
             TryHandleHotkey,
-            TryProcessKeySynchronously);
+            TryProcessKeySynchronously,
+            ResetWordBufferSync);
 
         HookService.SingleKeySwitchTriggered += OnSingleKeySwitch;
-        HookService.MouseClicked += OnMouseClicked;
         HookService.DoubleClickDetected += OnDoubleClick;
 
         ClipboardMonitor.ClipboardTextChanged += OnClipboardTextChanged;
@@ -206,7 +208,8 @@ public sealed class AppOrchestrator : IDisposable
 
     private void RefreshCachedForegroundIfNeeded(IntPtr fgHwnd)
     {
-        if (fgHwnd == _lastHwnd) return;
+        if (fgHwnd == _cachedInfoHwnd) return;
+        _cachedInfoHwnd = fgHwnd;
         var fg = WindowHelper.GetForegroundInfo();
         _cachedFg = fg;
         _cachedExcluded = ExclusionManager.IsExcluded(fg.ExePath, fg.Title);
@@ -217,17 +220,25 @@ public sealed class AppOrchestrator : IDisposable
     private void PollForegroundState(bool forceUpdate = false)
     {
         IntPtr fgHwnd = NativeMethods.GetForegroundWindow();
-        bool windowChanged = fgHwnd != _lastHwnd;
-        if (windowChanged)
+        bool bufferWindowChanged = false;
+        lock (_stateLock)
         {
-            FlushDiaryBuffer();
-            lock (_stateLock)
+            if (fgHwnd != _lastHwnd)
             {
+                _lastHwnd = fgHwnd;
                 _wordBuffer.Clear();
                 _wordRestricted = false;
                 _lastWasSpace = false;
                 _currentWordWasAutoSwitched = false;
+                bufferWindowChanged = true;
             }
+        }
+
+        bool windowChanged = bufferWindowChanged || fgHwnd != _lastPolledHwnd;
+        _lastPolledHwnd = fgHwnd;
+        if (windowChanged)
+        {
+            FlushDiaryBuffer();
             RefreshCachedForegroundIfNeeded(fgHwnd);
         }
 
@@ -251,7 +262,6 @@ public sealed class AppOrchestrator : IDisposable
             }
         }
 
-        _lastHwnd = fgHwnd;
         _lastLangCode = layoutInfo.ShortCode;
         _lastLang = lang;
 
@@ -270,15 +280,22 @@ public sealed class AppOrchestrator : IDisposable
     private bool TryProcessKeySynchronously(KeyTypedArgs e)
     {
         IntPtr fgHwnd = NativeMethods.GetForegroundWindow();
-        if (fgHwnd != _lastHwnd)
+        lock (_stateLock)
         {
-            lock (_stateLock)
+            if (fgHwnd != _lastHwnd)
             {
+                _lastHwnd = fgHwnd;
                 _wordBuffer.Clear();
                 _wordRestricted = false;
                 _lastWasSpace = false;
                 _currentWordWasAutoSwitched = false;
             }
+        }
+
+        if (fgHwnd != _cachedInfoHwnd)
+        {
+            _cachedExcluded = false;
+            _isUnhookedForExcludedApp = false;
             _dispatcher.BeginInvoke(() => RefreshCachedForegroundIfNeeded(fgHwnd));
         }
 
@@ -291,7 +308,8 @@ public sealed class AppOrchestrator : IDisposable
         if (_cachedExcluded && Settings.DontInteractWithExcludedApps)
             return false;
 
-        if (WindowHelper.CheckFocusIsPassword(_cachedFg.ThreadId))
+        uint fgTid = fgHwnd != IntPtr.Zero ? NativeMethods.GetWindowThreadProcessId(fgHwnd, out _) : 0;
+        if (WindowHelper.CheckFocusIsPassword(fgTid))
         {
             lock (_stateLock) _wordBuffer.Clear();
             return false;
@@ -368,6 +386,7 @@ public sealed class AppOrchestrator : IDisposable
 
                         var strat = _cachedStrategy;
                         _ignoreLangChangeUntilUtc = DateTime.UtcNow.AddMilliseconds(500);
+                        LayoutService.PostLayoutChangeNonBlocking(dec.TargetLanguage, Settings);
                         _dispatcher.BeginInvoke(() =>
                         {
                             TextService.ReplaceLastWord(charsAlreadyInApp, dec.ConvertedText, dec.TargetLanguage, Settings, strat);
@@ -452,6 +471,7 @@ public sealed class AppOrchestrator : IDisposable
                     {
                         PrepareUndo(word, dec.ConvertedText, trailing, lang);
                         _ignoreLangChangeUntilUtc = DateTime.UtcNow.AddMilliseconds(500);
+                        LayoutService.PostLayoutChangeNonBlocking(dec.TargetLanguage, Settings);
                         _dispatcher.BeginInvoke(() =>
                         {
                             TextService.ReplaceLastWord(word.Length, dec.ConvertedText, dec.TargetLanguage, Settings, strat, trailing);
@@ -554,7 +574,7 @@ public sealed class AppOrchestrator : IDisposable
             PollForegroundState(forceUpdate: true);
     }
 
-    private void OnMouseClicked()
+    private void ResetWordBufferSync()
     {
         lock (_stateLock)
         {

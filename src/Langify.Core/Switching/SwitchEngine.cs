@@ -23,6 +23,8 @@ public sealed class SwitchEngine
     private readonly List<SwitchRule> _patternExceptions = new();
 
     private readonly List<SwitchRule> _immediateRules = new();
+    private readonly HashSet<string> _exactSwitch = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _exactSwitchCS = new(StringComparer.Ordinal);
     private readonly HashSet<string> _beginSwitch = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _beginSwitchCS = new(StringComparer.Ordinal);
     private readonly HashSet<string> _plainTriggers = new(StringComparer.OrdinalIgnoreCase);
@@ -49,7 +51,8 @@ public sealed class SwitchEngine
 
     public int BuiltInRuleCount =>
         _exactExceptions.Count + _exactExceptionsCS.Count + _patternExceptions.Count +
-        _immediateRules.Count + _beginSwitch.Count + _beginSwitchCS.Count +
+        _immediateRules.Count + _exactSwitch.Count + _exactSwitchCS.Count +
+        _beginSwitch.Count + _beginSwitchCS.Count +
         _plainTriggers.Count + _plainSwitchCS.Count + _complexSwitchRules.Count;
 
     public void LoadBuiltInData(string dataDirectory)
@@ -59,6 +62,8 @@ public sealed class SwitchEngine
         _exceptionPrefixes.Clear();
         _patternExceptions.Clear();
         _immediateRules.Clear();
+        _exactSwitch.Clear();
+        _exactSwitchCS.Clear();
         _beginSwitch.Clear();
         _beginSwitchCS.Clear();
         _plainTriggers.Clear();
@@ -181,6 +186,11 @@ public sealed class SwitchEngine
                 {
                     if (caseSens) _plainSwitchCS.Add(pattern);
                     else AddPlainTrigger(pattern);
+                }
+                else if (matchType == RuleMatchType.Exact)
+                {
+                    if (caseSens) _exactSwitchCS.Add(pattern);
+                    else _exactSwitch.Add(pattern);
                 }
                 else
                 {
@@ -353,6 +363,9 @@ public sealed class SwitchEngine
 
         if (isWordBoundary)
         {
+            if (_exactSwitch.Contains(word) || _exactSwitchCS.Contains(word))
+                return BuildSwitch(word, currentLang, $"Exact:{word}");
+
             foreach (var rule in _complexSwitchRules)
             {
                 if (rule.Matches(word))

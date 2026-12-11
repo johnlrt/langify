@@ -244,6 +244,126 @@ public class SwitchEngineTests
         Assert.False(decEnd.ShouldSwitch, $"False positive boundary switch on '{validWord}': {decEnd.Reason}");
     }
 
+    [Theory]
+    [InlineData("ghbdtn rfr ltkf yt pyf. xnj ltkfnm ctqxfc", InputLanguage.English, "привет как дела не знаю что делать сейчас")]
+    [InlineData("gjxtve 'nj yt hf,jnftn lf;t ctqxfc", InputLanguage.English, "почему это не работает даже сейчас")]
+    [InlineData("lfdfq gjcvjnhbv xnj nen tcnm", InputLanguage.English, "давай посмотрим что тут есть")]
+    [InlineData("cgfcb,j ,jkmit dct [jhjij", InputLanguage.English, "спасибо больше все хорошо")]
+    [InlineData("руддщ цщкдв рщц фку нщг ещвфн", InputLanguage.Russian, "hello world how are you today")]
+    [InlineData("ше шы шт еру ищч щт ьн вуыл", InputLanguage.Russian, "it is in the box on my desk")]
+    [InlineData("здуфыу пщ ещ еру ыуеештпы зфпу", InputLanguage.Russian, "please go to the settings page")]
+    public void FullSentence_SimulatesTypingWordByWord_ConvertsEveryWord(string typedSentence, InputLanguage startLang, string expectedSentence)
+    {
+        var engine = CreateEngine();
+        string[] srcWords = typedSentence.Split(' ');
+        string[] expWords = expectedSentence.Split(' ');
+        Assert.Equal(srcWords.Length, expWords.Length);
+
+        for (int w = 0; w < srcWords.Length; w++)
+        {
+            string word = srcWords[w];
+            string actual = "";
+            bool switched = false;
+
+            for (int len = 1; len <= word.Length; len++)
+            {
+                string prefix = word[..len];
+                var decMid = engine.EvaluateWord(prefix, startLang, isWordBoundary: false, dontConvertCapitals: false);
+                if (decMid.ShouldSwitch)
+                {
+                    switched = true;
+                    string remainder = word[len..];
+                    string remConv = startLang == InputLanguage.English
+                        ? Langify.Core.Layout.LayoutMapper.ConvertEnToRu(remainder)
+                        : Langify.Core.Layout.LayoutMapper.ConvertRuToEn(remainder);
+                    actual = decMid.ConvertedText + remConv;
+                    break;
+                }
+            }
+
+            if (!switched)
+            {
+                var decEnd = engine.EvaluateWord(word, startLang, isWordBoundary: true, dontConvertCapitals: false);
+                Assert.True(decEnd.ShouldSwitch, $"Word #{w} ('{word}' -> expected '{expWords[w]}') did NOT switch either mid-word or at boundary!");
+                actual = decEnd.ConvertedText;
+            }
+
+            Assert.Equal(expWords[w], actual);
+        }
+    }
+
+    [Fact]
+    public void BuiltInCorpus_ZeroFalsePositives_OnRealEnglishAndRussianWords()
+    {
+        var engine = CreateEngine();
+
+        string[] realEnglish =
+        [
+            "hello", "hello.", "world", "world,", "don't", "it's", "vs", "dj",
+            "to", "in", "is", "it", "on", "of", "or", "as", "at", "be", "by",
+            "do", "go", "he", "if", "me", "my", "no", "so", "up", "us", "we",
+            "am", "an", "ok", "oh", "hi", "id", "ui", "ux", "db", "pc", "tv",
+            "system", "update", "window", "process", "keyboard", "release", "settings",
+            "boyfriend", "girlfriend", "xbox", "kotlin", "workflow", "inbox", "sandbox",
+            "program", "software", "application", "computer", "network", "database",
+            "please", "thanks", "today", "tomorrow", "yesterday", "desk", "page", "good",
+            "how", "are", "you", "the", "box", "build", "test", "commit", "push", "pull"
+        ];
+
+        foreach (string word in realEnglish)
+        {
+            for (int len = 1; len <= word.Length; len++)
+            {
+                var decMid = engine.EvaluateWord(word[..len], InputLanguage.English, isWordBoundary: false);
+                Assert.False(decMid.ShouldSwitch, $"False EN mid-word switch on '{word[..len]}' (from '{word}'): {decMid.Reason}");
+            }
+            var decEnd = engine.EvaluateWord(word, InputLanguage.English, isWordBoundary: true);
+            Assert.False(decEnd.ShouldSwitch, $"False EN boundary switch on '{word}': {decEnd.Reason}");
+        }
+
+        string[] realRussian =
+        [
+            "привет", "работа", "клавиатура", "программа", "настройка", "шкафы", "радиус",
+            "не", "на", "да", "но", "по", "от", "до", "вы", "мы", "ты", "он", "им", "из",
+            "за", "то", "та", "те", "ни", "ну", "со", "во", "ко", "же", "бы", "ли", "их",
+            "дом", "год", "мир", "день", "ночь", "тут", "там", "вот", "как", "что", "кто",
+            "где", "так", "все", "нет", "есть", "уже", "или", "для", "про", "дела", "знаю",
+            "делать", "сейчас", "почему", "это", "работает", "первого", "раза", "давай",
+            "посмотрим", "спасибо", "больше", "хорошо", "приложение", "раскладка", "триумф"
+        ];
+
+        foreach (string word in realRussian)
+        {
+            for (int len = 1; len <= word.Length; len++)
+            {
+                var decMid = engine.EvaluateWord(word[..len], InputLanguage.Russian, isWordBoundary: false);
+                Assert.False(decMid.ShouldSwitch, $"False RU mid-word switch on '{word[..len]}' (from '{word}'): {decMid.Reason}");
+            }
+            var decEnd = engine.EvaluateWord(word, InputLanguage.Russian, isWordBoundary: true);
+            Assert.False(decEnd.ShouldSwitch, $"False RU boundary switch on '{word}': {decEnd.Reason}");
+        }
+    }
+
+    [Fact]
+    public void ExactBoundaryRules_BP_SwitchOnlyAtWordBoundary()
+    {
+        var engine = new SwitchEngine();
+        engine.LoadRuleLines(["_BP yt", "_BP ещ"]);
+
+        Assert.False(engine.EvaluateWord("yt", InputLanguage.English, isWordBoundary: false).ShouldSwitch);
+        var decEn = engine.EvaluateWord("yt", InputLanguage.English, isWordBoundary: true);
+        Assert.True(decEn.ShouldSwitch);
+        Assert.Equal("не", decEn.ConvertedText);
+
+        Assert.False(engine.EvaluateWord("ещ", InputLanguage.Russian, isWordBoundary: false).ShouldSwitch);
+        var decRu = engine.EvaluateWord("ещ", InputLanguage.Russian, isWordBoundary: true);
+        Assert.True(decRu.ShouldSwitch);
+        Assert.Equal("to", decRu.ConvertedText);
+
+        // Must NOT match substrings longer than the exact word
+        Assert.False(engine.EvaluateWord("yt12", InputLanguage.English, isWordBoundary: true).ShouldSwitch);
+    }
+
     [Fact]
     public void Performance_Evaluates100WordsUnder50Ms()
     {

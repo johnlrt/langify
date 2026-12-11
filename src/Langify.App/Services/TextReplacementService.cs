@@ -34,24 +34,14 @@ public sealed class TextReplacementService
             if (strategy.DeactivateMenu == DeactivateMenuMode.WithEscape)
                 SendVirtualKey(NativeMethods.VK_ESCAPE);
 
-            if (targetLanguage is InputLanguage.Russian or InputLanguage.English)
-                _layoutService.SwitchForegroundToLanguage(targetLanguage.Value, settings, strategy.UseHotkeySwitching);
-
-            if (strategy.HotkeySwitchDelayMs > 0)
-                Thread.Sleep(strategy.HotkeySwitchDelayMs);
-
             string full = string.IsNullOrEmpty(trailingChar) ? replacementText : replacementText + trailingChar;
 
-            if (strategy.UsePaste)
+            if (!strategy.UseHotkeySwitching && !strategy.UsePaste)
             {
-                if (charsToDelete > 0)
-                    SendBackspaces(charsToDelete);
-                PasteViaClipboard(full, strategy.SpecialCopyPasteDelayMs);
-                if (cursorLeftSteps > 0)
-                    SendArrowLefts(cursorLeftSteps);
-            }
-            else
-            {
+                // Post layout change non-blocking FIRST (0ms sleep) so text replacement happens instantaneously
+                if (targetLanguage is InputLanguage.Russian or InputLanguage.English)
+                    _layoutService.PostLayoutChangeNonBlocking(targetLanguage.Value, settings);
+
                 // Single atomic SendInput batch: [Backspaces] + [Unicode chars] + [ArrowLefts]
                 var inputs = new List<NativeMethods.INPUT>((charsToDelete + full.Length + cursorLeftSteps) * 2);
 
@@ -93,6 +83,69 @@ public sealed class TextReplacementService
                 }
 
                 DispatchInputs(inputs.ToArray());
+
+                // Confirm layout switched (only uses OS toggle hotkey fallback if app ignored WM_INPUTLANGCHANGEREQUEST)
+                if (targetLanguage is InputLanguage.Russian or InputLanguage.English)
+                    _layoutService.SwitchForegroundToLanguage(targetLanguage.Value, settings, viaSystemHotkey: false);
+            }
+            else
+            {
+                if (targetLanguage is InputLanguage.Russian or InputLanguage.English)
+                    _layoutService.SwitchForegroundToLanguage(targetLanguage.Value, settings, strategy.UseHotkeySwitching);
+
+                if (strategy.HotkeySwitchDelayMs > 0)
+                    Thread.Sleep(strategy.HotkeySwitchDelayMs);
+
+                if (strategy.UsePaste)
+                {
+                    if (charsToDelete > 0)
+                        SendBackspaces(charsToDelete);
+                    PasteViaClipboard(full, strategy.SpecialCopyPasteDelayMs);
+                    if (cursorLeftSteps > 0)
+                        SendArrowLefts(cursorLeftSteps);
+                }
+                else
+                {
+                    var inputs = new List<NativeMethods.INPUT>((charsToDelete + full.Length + cursorLeftSteps) * 2);
+
+                    bool shiftDown = (NativeMethods.GetAsyncKeyState(NativeMethods.VK_SHIFT) & 0x8000) != 0;
+                    if (shiftDown)
+                        inputs.Add(KeyInput(NativeMethods.VK_SHIFT, true));
+
+                    for (int i = 0; i < charsToDelete; i++)
+                    {
+                        inputs.Add(KeyInput(NativeMethods.VK_BACK, false));
+                        inputs.Add(KeyInput(NativeMethods.VK_BACK, true));
+                    }
+
+                    foreach (char c in full)
+                    {
+                        if (c == '\r') continue;
+                        if (c == '\n')
+                        {
+                            inputs.Add(KeyInput(NativeMethods.VK_RETURN, false));
+                            inputs.Add(KeyInput(NativeMethods.VK_RETURN, true));
+                        }
+                        else if (c == '\t')
+                        {
+                            inputs.Add(KeyInput(NativeMethods.VK_TAB, false));
+                            inputs.Add(KeyInput(NativeMethods.VK_TAB, true));
+                        }
+                        else
+                        {
+                            inputs.Add(UnicodeInput(c, false));
+                            inputs.Add(UnicodeInput(c, true));
+                        }
+                    }
+
+                    for (int i = 0; i < cursorLeftSteps; i++)
+                    {
+                        inputs.Add(KeyInput(NativeMethods.VK_LEFT, false, extended: true));
+                        inputs.Add(KeyInput(NativeMethods.VK_LEFT, true, extended: true));
+                    }
+
+                    DispatchInputs(inputs.ToArray());
+                }
             }
         }
         finally
