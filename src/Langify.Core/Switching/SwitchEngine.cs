@@ -320,41 +320,47 @@ public sealed class SwitchEngine
                 return BuildSwitch(word, currentLang, "ImmediateRule");
         }
 
+        // Normalize shifted English punctuation keys that map to lowercase Russian letters (БЮЖЭХЪЁ -> ,.;'[]`)
+        string lookup = currentLang == InputLanguage.English ? NormalizeEnKeyboardLower(word) : word;
+
         // 4. Begin-of-word rules (_B) — active both mid-word (len >= 2) and at word boundary
-        if (word.Length >= _minBeginLen)
+        if (lookup.Length >= _minBeginLen)
         {
-            int maxP = Math.Min(word.Length, _maxBeginLen);
+            int maxP = Math.Min(lookup.Length, _maxBeginLen);
             for (int len = _minBeginLen; len <= maxP; len++)
             {
-                string prefix = word[..len];
-                if (_beginSwitch.Contains(prefix) || _beginSwitchCS.Contains(prefix))
+                string prefix = lookup[..len];
+                string prefixCs = word[..len];
+                if (_beginSwitch.Contains(prefix) || _beginSwitchCS.Contains(prefixCs))
                     return BuildSwitch(word, currentLang, $"Begin:{prefix}");
             }
         }
 
         // 5. Instant n-gram triggers (O(1) substring scan for 2..maxTriggerLen)
-        if (word.Length >= _minTriggerLen)
+        if (lookup.Length >= _minTriggerLen)
         {
-            int maxLen = Math.Min(word.Length, _maxTriggerLen);
+            int maxLen = Math.Min(lookup.Length, _maxTriggerLen);
             if (!isWordBoundary)
             {
                 // Mid-word: check suffixes ending at the newly typed character first for O(maxLen) speed
                 for (int len = _minTriggerLen; len <= maxLen; len++)
                 {
-                    string sub = word[^len..];
-                    if (_plainTriggers.Contains(sub) || _plainSwitchCS.Contains(sub))
+                    string sub = lookup[^len..];
+                    string subCs = word[^len..];
+                    if (_plainTriggers.Contains(sub) || _plainSwitchCS.Contains(subCs))
                         return BuildSwitch(word, currentLang, $"Trigger:{sub}");
                 }
             }
             else
             {
-                for (int i = 0; i <= word.Length - _minTriggerLen; i++)
+                for (int i = 0; i <= lookup.Length - _minTriggerLen; i++)
                 {
-                    int limit = Math.Min(maxLen, word.Length - i);
+                    int limit = Math.Min(maxLen, lookup.Length - i);
                     for (int len = _minTriggerLen; len <= limit; len++)
                     {
-                        string sub = word.Substring(i, len);
-                        if (_plainTriggers.Contains(sub) || _plainSwitchCS.Contains(sub))
+                        string sub = lookup.Substring(i, len);
+                        string subCs = word.Substring(i, len);
+                        if (_plainTriggers.Contains(sub) || _plainSwitchCS.Contains(subCs))
                             return BuildSwitch(word, currentLang, $"Trigger:{sub}");
                     }
                 }
@@ -363,8 +369,8 @@ public sealed class SwitchEngine
 
         if (isWordBoundary)
         {
-            if (_exactSwitch.Contains(word) || _exactSwitchCS.Contains(word))
-                return BuildSwitch(word, currentLang, $"Exact:{word}");
+            if (_exactSwitch.Contains(lookup) || _exactSwitchCS.Contains(word))
+                return BuildSwitch(word, currentLang, $"Exact:{lookup}");
 
             foreach (var rule in _complexSwitchRules)
             {
@@ -385,6 +391,26 @@ public sealed class SwitchEngine
             return new SwitchDecision(true, converted, targetLang, "LanguageScorer");
 
         return NoSwitch();
+    }
+
+    private static string NormalizeEnKeyboardLower(string s)
+    {
+        var sb = new StringBuilder(s.Length);
+        foreach (char c in s)
+        {
+            sb.Append(c switch
+            {
+                '<' => ',',
+                '>' => '.',
+                ':' => ';',
+                '"' => '\'',
+                '{' => '[',
+                '}' => ']',
+                '~' => '`',
+                _ => char.ToLowerInvariant(c)
+            });
+        }
+        return sb.ToString();
     }
 
     private static SwitchDecision BuildSwitch(string word, InputLanguage currentLang, string reason)

@@ -364,6 +364,202 @@ public class SwitchEngineTests
         Assert.False(engine.EvaluateWord("yt12", InputLanguage.English, isWordBoundary: true).ShouldSwitch);
     }
 
+    [Theory]
+    [InlineData("<jkmijq", "Большой")]
+    [InlineData("<snm", "Быть")]
+    [InlineData(":bpym", "Жизнь")]
+    [InlineData("{jhjij", "Хорошо")]
+    [InlineData("\"nj", "Это")]
+    [InlineData("\"njn", "Этот")]
+    [InlineData(">u", "Юг")]
+    [InlineData("~krf", "Ёлка")]
+    public void TitleCaseShiftedPunctuationKeys_SwitchCleanlyToRussian(string typedEn, string expectedRu)
+    {
+        var engine = CreateEngine();
+        string actual = "";
+        bool switchedMid = false;
+
+        for (int len = 1; len <= typedEn.Length; len++)
+        {
+            var decMid = engine.EvaluateWord(typedEn[..len], InputLanguage.English, isWordBoundary: false);
+            if (decMid.ShouldSwitch)
+            {
+                switchedMid = true;
+                actual = decMid.ConvertedText + Langify.Core.Layout.LayoutMapper.ConvertEnToRu(typedEn[len..]);
+                break;
+            }
+        }
+
+        if (!switchedMid)
+        {
+            var decEnd = engine.EvaluateWord(typedEn, InputLanguage.English, isWordBoundary: true);
+            Assert.True(decEnd.ShouldSwitch, $"TitleCase word '{typedEn}' ('{expectedRu}') failed to switch!");
+            actual = decEnd.ConvertedText;
+        }
+
+        Assert.Equal(expectedRu, actual);
+    }
+
+    [Fact]
+    public void PreviouslyMissed31RussianWords_SwitchToRussian()
+    {
+        var engine = CreateEngine();
+        string[] words =
+        [
+            "для", "ну", "путь", "вещь", "лучший", "суд", "ряд", "чуть", "шаг", "сша",
+            "лучше", "услуга", "звук", "сфера", "пункт", "ссср", "суть", "царь", "лагерь",
+            "секс", "князь", "эффект", "вряд", "ящик", "шум", "цифра", "вне", "слух",
+            "саша", "дикий", "тюрьма"
+        ];
+
+        foreach (string ru in words)
+        {
+            string en = Langify.Core.Layout.LayoutMapper.ConvertRuToEn(ru);
+            bool switched = false;
+            string actual = "";
+
+            for (int len = 1; len <= en.Length; len++)
+            {
+                var decMid = engine.EvaluateWord(en[..len], InputLanguage.English, isWordBoundary: false);
+                if (decMid.ShouldSwitch)
+                {
+                    switched = true;
+                    actual = decMid.ConvertedText + Langify.Core.Layout.LayoutMapper.ConvertEnToRu(en[len..]);
+                    break;
+                }
+            }
+
+            if (!switched)
+            {
+                var decEnd = engine.EvaluateWord(en, InputLanguage.English, isWordBoundary: true);
+                Assert.True(decEnd.ShouldSwitch, $"Word '{ru}' (typed '{en}') did not switch!");
+                actual = decEnd.ConvertedText;
+            }
+
+            Assert.Equal(ru, actual);
+        }
+    }
+
+    [Fact]
+    public void PreviouslyFalsePositive78RussianWords_NeverFalselySwitch()
+    {
+        var engine = CreateEngine();
+        string[] words =
+        [
+            "еще", "несколько", "русский", "книга", "группа", "совершенно", "вещь", "лучший",
+            "слишком", "политический", "суд", "культура", "факт", "экономический", "человеческий",
+            "назвать", "шаг", "сша", "название", "практически", "лучше", "будущее", "структура",
+            "вызвать", "услуга", "высший", "звук", "отсутствие", "долгий", "сфера", "западный",
+            "общее", "грудь", "старший", "звать", "физический", "секунда", "исторический", "рф",
+            "федеральный", "федерация", "технический", "утверждать", "двигаться", "чего", "фактор",
+            "дальнейший", "продукция", "бутылка", "сегодняшний", "звучать", "нечего", "достигнуть",
+            "эффект", "совершить", "чудо", "культурный", "предыдущий", "творческий", "вкус",
+            "эффективный", "повышение", "сигнал", "учреждение", "шум", "шанс", "религиозный",
+            "узкий", "религия", "младший", "индивидуальный", "покупка", "шутка", "практический",
+            "видный", "психологический", "фактически", "классический"
+        ];
+
+        foreach (string ru in words)
+        {
+            for (int len = 1; len <= ru.Length; len++)
+            {
+                var decMid = engine.EvaluateWord(ru[..len], InputLanguage.Russian, isWordBoundary: false);
+                Assert.False(decMid.ShouldSwitch, $"False positive mid-word on '{ru[..len]}' ('{ru}'): {decMid.Reason}");
+            }
+            var decEnd = engine.EvaluateWord(ru, InputLanguage.Russian, isWordBoundary: true);
+            Assert.False(decEnd.ShouldSwitch, $"False positive boundary on '{ru}': {decEnd.Reason}");
+        }
+    }
+
+    [Fact]
+    public void ExternalRussian2000WordsFile_ZeroFalsePositivesAndFullAccuracy()
+    {
+        string path = @"c:\Users\Revan\Downloads\russian_words_2000.txt";
+        if (!File.Exists(path)) return;
+
+        var engine = CreateEngine();
+        var allowed2CharEnCollisions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "мы", "во", "рф", "де", "об", "уж"
+        };
+
+        var words = File.ReadAllLines(path, Encoding.UTF8)
+            .Select(w => w.Trim().TrimStart('\uFEFF'))
+            .Where(w => !string.IsNullOrEmpty(w))
+            .Distinct()
+            .ToList();
+
+        int enToRuSwitched = 0;
+        var missedUnexpected = new List<string>();
+        var falsePositives = new List<string>();
+
+        foreach (string baseRu in words)
+        {
+            string titleRu = char.ToUpper(baseRu[0]) + baseRu[1..];
+            foreach (string ru in new[] { baseRu, titleRu })
+            {
+                // 1. Wrong layout (typed in EN) -> converts accurately
+                string enTyped = Langify.Core.Layout.LayoutMapper.ConvertRuToEn(ru);
+                bool switchedMid = false;
+                string actual = "";
+
+                for (int len = 1; len <= enTyped.Length; len++)
+                {
+                    var decMid = engine.EvaluateWord(enTyped[..len], InputLanguage.English, isWordBoundary: false);
+                    if (decMid.ShouldSwitch)
+                    {
+                        switchedMid = true;
+                        actual = decMid.ConvertedText + Langify.Core.Layout.LayoutMapper.ConvertEnToRu(enTyped[len..]);
+                        break;
+                    }
+                }
+
+                if (!switchedMid)
+                {
+                    var decEnd = engine.EvaluateWord(enTyped, InputLanguage.English, isWordBoundary: true);
+                    if (decEnd.ShouldSwitch)
+                    {
+                        actual = decEnd.ConvertedText;
+                        Assert.Equal(ru, actual);
+                        if (ru == baseRu) enToRuSwitched++;
+                    }
+                    else if (!allowed2CharEnCollisions.Contains(baseRu))
+                    {
+                        missedUnexpected.Add($"{ru} ({enTyped})");
+                    }
+                }
+                else
+                {
+                    Assert.Equal(ru, actual);
+                    if (ru == baseRu) enToRuSwitched++;
+                }
+
+                // 2. Right layout (typed in RU) -> ZERO false positives
+                bool fp = false;
+                for (int len = 1; len <= ru.Length; len++)
+                {
+                    var decMid = engine.EvaluateWord(ru[..len], InputLanguage.Russian, isWordBoundary: false);
+                    if (decMid.ShouldSwitch)
+                    {
+                        falsePositives.Add($"{ru} [mid:{ru[..len]} -> {decMid.Reason}]");
+                        fp = true;
+                        break;
+                    }
+                }
+                if (!fp)
+                {
+                    var decEnd = engine.EvaluateWord(ru, InputLanguage.Russian, isWordBoundary: true);
+                    if (decEnd.ShouldSwitch)
+                        falsePositives.Add($"{ru} [end -> {decEnd.Reason}]");
+                }
+            }
+        }
+
+        Assert.Empty(falsePositives);
+        Assert.Empty(missedUnexpected);
+        Assert.True(enToRuSwitched >= 1994, $"Expected >= 1994 switched words, got {enToRuSwitched}");
+    }
+
     [Fact]
     public void Performance_Evaluates100WordsUnder50Ms()
     {
