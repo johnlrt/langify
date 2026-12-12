@@ -16,7 +16,13 @@ public sealed class LanguageScorer
         "ra","ce","li","ch","ll","be","ma","si","om","ur","ca","el","ta","la","ns","di","fo","ho","pe","ec",
         "pr","no","ct","us","ac","ot","il","tr","ly","nc","et","ut","ss","so","rs","un","lo","wa","ge","ie",
         "wh","ee","wi","em","ad","ol","rt","po","we","na","ul","ni","ts","mo","ow","pa","ai","sh","pl","ig",
-        "id","ev","bl","ke","os","im","ov","ex","ep","ck","oo","qu","ph","gr","cr","br","fr","dr","sp","sw"
+        "id","ev","bl","ke","os","im","ov","ex","ep","ck","oo","qu","ph","gr","cr","br","fr","dr","sp","sw",
+        "gh","ht","ey","ye","bu","uy","fu","ue","bb","dd","dy","ff","ft","ty","rk","nn","ny","eb","bc","tu",
+        "kr","cy","pt","nk","ba","bo","ob","fi","if","kn","ei","od","ry","jo","oh","hn","am","my","sy","ay",
+        "oy","ui","oi","au","aw","ew","gg","mm","pp","rr","tt","zz","mp","mb","lk","lt","ld","lf","lp","rn",
+        "rm","rd","rp","rb","rg","rf","rv","sm","sn","sl","sc","sk","tw","wr","xt","xp","xc","by","fe","wo",
+        "go","do","gu","ju","lu","mu","nu","pu","ru","su","du","cu","hu","ku","fa","ga","ja","ka","va","ya",
+        "za","bi","ci","gi","ki","mi","pi","vi","fl","gl","cl","oa","eu","tc"
     };
 
     private static readonly HashSet<string> CommonRuBigrams = new(StringComparer.Ordinal)
@@ -32,7 +38,7 @@ public sealed class LanguageScorer
         "зн","тн","рн","лн","сн","гн","пн","бн","хн","цн","шп","сп","тр","кр","бр","др","вр","зр","ср","фр",
         "хр","бл","пл","гл","дл","мл","тл","фл","вл","зл","шл","чл","жл","нь","сь","зь","вь","бь","пь","мь",
         "фь","чь","шь","щь","жь","му","ну","пу","бу","ду","гу","зу","жу","фу","ху","цу","ющ","ев","еж","ез",
-        "еп","ех","ец","еч","еш"
+        "еп","ех","ец","еч","еш","шк"
     };
 
     private static readonly HashSet<string> ImpossibleEnBigrams = new(StringComparer.Ordinal)
@@ -61,7 +67,8 @@ public sealed class LanguageScorer
         "ъа","ъб","ъв","ъг","ъд","ъж","ъз","ъи","ъй","ък","ъл","ъм","ън","ъо","ъп","ър","ъс","ът","ъу",
         "ъф","ъх","ъц","ъч","ъш","ъщ","ъъ","ъы","ъь","ъэ",
         "ьь","ьъ","ьы","ьэ","йъ","йь","йы","йй","щъ","щы","жъ","жы","шъ","шы","чъ","чы","цъ","цй",
-        "фй","гй","кй","хй","жй","шй","щй","чй","пй","тй","вй","дй","зй","бй","сй","лй","мй","нй","рй"
+        "фй","гй","кй","хй","жй","шй","щй","чй","пй","тй","вй","дй","зй","бй","сй","лй","мй","нй","рй",
+        "щв","щр","щт","щл","щм","щп","щг","щс","щф","щз","щх","щц","щч","щш","щщ","пщ","цщ","ьщ"
     };
 
     private static readonly HashSet<char> RuVowels = new() { 'а', 'е', 'ё', 'и', 'о', 'у', 'ы', 'э', 'ю', 'я' };
@@ -140,6 +147,33 @@ public sealed class LanguageScorer
             string bg = low.Substring(i, 2);
             if (HardImpossibleRuBigrams.Contains(bg)) score -= 5.0;
             else if (CommonRuBigrams.Contains(bg)) score += 1.6;
+        }
+
+        // Guard against 5+ consecutive consonants or 3+ identical letters (e.g. EN-on-RU gibberish like "bankruptcy")
+        int consRun = 0;
+        int sameRun = 1;
+        for (int i = 0; i < low.Length; i++)
+        {
+            char c = low[i];
+            if (LayoutMapper.IsCyrillicLetter(c) && !RuVowels.Contains(c) && c is not 'ь' and not 'ъ')
+            {
+                consRun++;
+                if (consRun >= 5) score -= 4.5;
+            }
+            else
+            {
+                consRun = 0;
+            }
+
+            if (i > 0 && low[i] == low[i - 1])
+            {
+                sameRun++;
+                if (sameRun >= 3) score -= 4.0;
+            }
+            else
+            {
+                sameRun = 1;
+            }
         }
 
         // Words starting with ъ or ь or ы are impossible in Russian

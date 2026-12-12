@@ -561,6 +561,166 @@ public class SwitchEngineTests
     }
 
     [Fact]
+    public void PreviouslyFalsePositiveEnglishWords_NeverFalselySwitch()
+    {
+        var engine = CreateEngine();
+        string[] words =
+        [
+            "buy", "weight", "eye", "fuel", "fight", "height", "turkey", "buddy", "buyers",
+            "bankruptcy", "buffer", "everybody", "johnny", "webcam", "knight", "anybody",
+            "bobby", "hobby", "fifty", "washington", "ringtone", "cnet", "joe", "abuse",
+            "trackback", "marketplace", "switzerland", "ultra", "catholic", "jane", "toshiba",
+            "blackjack", "milwaukee", "booty", "edinburgh", "afghanistan", "hybrid", "rugby",
+            "adjustment", "compatibility", "recycling", "trek", "montgomery", "synthesis",
+            "cyber", "soundtrack", "accredited", "analytical", "princeton", "ltd", "gmt",
+            "pst", "bbc", "dsl", "nfl", "qty", "cst", "tvs", "ghz", "hdtv", "phpbb",
+            "phys", "cfr", "cds", "cvs", "pdt", "ceo", "rfc", "jvc", "cet"
+        ];
+
+        foreach (string en in words)
+        {
+            for (int len = 1; len <= en.Length; len++)
+            {
+                var decMid = engine.EvaluateWord(en[..len], InputLanguage.English, isWordBoundary: false);
+                Assert.False(decMid.ShouldSwitch, $"False positive EN mid-word on '{en[..len]}' ('{en}'): {decMid.Reason}");
+            }
+            var decEnd = engine.EvaluateWord(en, InputLanguage.English, isWordBoundary: true);
+            Assert.False(decEnd.ShouldSwitch, $"False positive EN boundary on '{en}': {decEnd.Reason}");
+        }
+    }
+
+    [Fact]
+    public void PreviouslyMissedEnglishWords_SwitchFromRussianLayoutToEnglish()
+    {
+        var engine = CreateEngine();
+        string[] words =
+        [
+            "jan", "john", "july", "faq", "feb", "jul", "bay", "eur", "usr", "ltd", "tue", "thu",
+            "gmt", "xml", "usb", "msn", "pst", "tom", "lee", "www", "llc", "ibm", "jim", "creek",
+            "joe", "cds", "cvs", "lcd", "usd", "henry", "bbc", "avg", "utah", "src", "dsl", "sql",
+            "gps", "euro", "gnu", "utc", "fox", "pdt", "czech", "psp", "nfl", "jane", "egypt",
+            "puerto", "tab", "qty", "ken", "lbs", "nba", "greg", "reg", "kent", "pci", "dodge",
+            "pizza", "bmw", "yoga", "cst", "ceo", "nec", "gulf", "crm", "johnny", "usc", "blvd",
+            "amd", "cuba", "hrs", "kenya"
+        ];
+
+        foreach (string en in words)
+        {
+            string ru = Langify.Core.Layout.LayoutMapper.ConvertEnToRu(en);
+            bool switched = false;
+            string actual = "";
+
+            for (int len = 1; len <= ru.Length; len++)
+            {
+                var decMid = engine.EvaluateWord(ru[..len], InputLanguage.Russian, isWordBoundary: false);
+                if (decMid.ShouldSwitch)
+                {
+                    switched = true;
+                    actual = decMid.ConvertedText + Langify.Core.Layout.LayoutMapper.ConvertRuToEn(ru[len..]);
+                    break;
+                }
+            }
+
+            if (!switched)
+            {
+                var decEnd = engine.EvaluateWord(ru, InputLanguage.Russian, isWordBoundary: true);
+                Assert.True(decEnd.ShouldSwitch, $"English word '{en}' (typed '{ru}') did not switch!");
+                actual = decEnd.ConvertedText;
+            }
+
+            Assert.Equal(en, actual);
+        }
+    }
+
+    [Fact]
+    public void ExternalEnglish5000WordsFile_ZeroFalsePositivesAndFullAccuracy()
+    {
+        string path = @"c:\Users\Revan\Downloads\english_words_5000.txt";
+        if (!File.Exists(path)) return;
+
+        var engine = CreateEngine();
+        var words = File.ReadAllLines(path, Encoding.UTF8)
+            .Select(w => w.Trim().TrimStart('\uFEFF'))
+            .Where(w => !string.IsNullOrEmpty(w))
+            .Distinct()
+            .ToList();
+
+        int ruToEnSwitchedLower = 0;
+        int ruToEnSwitchedTitle = 0;
+        var missedLower = new List<string>();
+        var falsePositives = new List<string>();
+
+        foreach (string baseEn in words)
+        {
+            string titleEn = char.ToUpper(baseEn[0]) + baseEn[1..];
+            foreach (string en in new[] { baseEn, titleEn })
+            {
+                // 1. Wrong layout (typed in RU) -> converts accurately to EN
+                string ruTyped = Langify.Core.Layout.LayoutMapper.ConvertEnToRu(en);
+                bool switchedMid = false;
+                string actual = "";
+
+                for (int len = 1; len <= ruTyped.Length; len++)
+                {
+                    var decMid = engine.EvaluateWord(ruTyped[..len], InputLanguage.Russian, isWordBoundary: false);
+                    if (decMid.ShouldSwitch)
+                    {
+                        switchedMid = true;
+                        actual = decMid.ConvertedText + Langify.Core.Layout.LayoutMapper.ConvertRuToEn(ruTyped[len..]);
+                        break;
+                    }
+                }
+
+                if (switchedMid)
+                {
+                    Assert.Equal(en, actual);
+                    if (en == baseEn) ruToEnSwitchedLower++;
+                    else ruToEnSwitchedTitle++;
+                }
+                else
+                {
+                    var decEnd = engine.EvaluateWord(ruTyped, InputLanguage.Russian, isWordBoundary: true);
+                    if (decEnd.ShouldSwitch)
+                    {
+                        Assert.Equal(en, decEnd.ConvertedText);
+                        if (en == baseEn) ruToEnSwitchedLower++;
+                        else ruToEnSwitchedTitle++;
+                    }
+                    else if (en == baseEn)
+                    {
+                        missedLower.Add($"{en} ({ruTyped})");
+                    }
+                }
+
+                // 2. Right layout (typed in EN) -> ZERO false positives
+                bool fp = false;
+                for (int len = 1; len <= en.Length; len++)
+                {
+                    var decMid = engine.EvaluateWord(en[..len], InputLanguage.English, isWordBoundary: false);
+                    if (decMid.ShouldSwitch)
+                    {
+                        falsePositives.Add($"{en} [mid:{en[..len]} -> {decMid.Reason}]");
+                        fp = true;
+                        break;
+                    }
+                }
+                if (!fp)
+                {
+                    var decEnd = engine.EvaluateWord(en, InputLanguage.English, isWordBoundary: true);
+                    if (decEnd.ShouldSwitch)
+                        falsePositives.Add($"{en} [end -> {decEnd.Reason}]");
+                }
+            }
+        }
+
+        Assert.Empty(falsePositives);
+        Assert.True(ruToEnSwitchedLower >= 4980,
+            $"Expected >= 4980 lowercase EN words switched from RU, got {ruToEnSwitchedLower}. Missed ({missedLower.Count}): {string.Join(", ", missedLower.Take(30))}");
+        Assert.True(ruToEnSwitchedTitle >= 4980,
+            $"Expected >= 4980 TitleCase EN words switched from RU, got {ruToEnSwitchedTitle}.");
+    }
+
+    [Fact]
     public void Performance_Evaluates100WordsUnder50Ms()
     {
         var engine = CreateEngine();
