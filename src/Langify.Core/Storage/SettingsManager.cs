@@ -75,7 +75,7 @@ public sealed class SettingsManager
                 CheckDoubleClickSearch = ReadBool(root, "CheckDoubleClickSearch", false),
                 SearchEngineUrl = ReadStr(root, "SearchEngineUrl", "https://yandex.ru/search/?text={0}"),
 
-                ShowFloatingIndicator = ReadBool(root, "ShowFormsFiller", true),
+                ShowFloatingIndicator = ReadBool(root, "ShowFormsFiller", false),
                 HideIndicatorAfterLayoutChange = ReadBool(root, "HidePopIndicAfterLayoutChange", false),
                 FixFloatingIndicator = ReadBool(root, "FixPopupIndicator", false),
                 FloatingIndicatorX = ReadDouble(root, "PopupIndicatorX", -1),

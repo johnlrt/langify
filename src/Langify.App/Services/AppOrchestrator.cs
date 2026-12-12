@@ -64,7 +64,6 @@ public sealed class AppOrchestrator : IDisposable
     private int _consecutiveUndos;
 
     // UI events
-    public event Action<string, InputLanguage, bool, System.Windows.Point?>? IndicatorStateChanged;
     public event Action<string>? RuleSuggestionRequested;
     public event Action<string>? NotificationRequested;
     public event Action<string>? ClipboardConvertResultRequested;
@@ -188,11 +187,6 @@ public sealed class AppOrchestrator : IDisposable
         TrayService.PasteUnformattedRequested += () => TextService.PasteUnformatted();
         TrayService.ShowAutoReplaceListRequested += () => OpenAutoReplaceListRequested?.Invoke();
         TrayService.InsertAutoReplaceRequested += InsertAutoReplaceDirectly;
-        TrayService.ToggleFixIndicatorRequested += () =>
-        {
-            Settings.FixFloatingIndicator = !Settings.FixFloatingIndicator;
-            SaveSettings(Settings);
-        };
         TrayService.OpenSettingsRequested += () => OpenSettingsRequested?.Invoke();
         TrayService.OpenLayoutsRequested += () => OpenLayoutsRequested?.Invoke();
         TrayService.OpenAboutRequested += () => OpenAboutRequested?.Invoke();
@@ -267,10 +261,6 @@ public sealed class AppOrchestrator : IDisposable
 
         if (windowChanged || langChanged || forceUpdate)
             TrayService?.UpdateState(Settings, layoutInfo.ShortCode, AutoReplaceEngine.Items);
-
-        bool isPwd = WindowHelper.CheckFocusIsPassword(_cachedFg.ThreadId);
-        var caretPt = Settings.FixFloatingIndicator ? null : WindowHelper.TryGetCaretOrCursorScreenPoint();
-        IndicatorStateChanged?.Invoke(layoutInfo.ShortCode, lang, Settings.ShowFloatingIndicator && !isPwd, caretPt);
     }
 
     /// <summary>
@@ -568,10 +558,7 @@ public sealed class AppOrchestrator : IDisposable
                 : SoundEventType.SwitchToEnglish);
         }
 
-        if (Settings.HideIndicatorAfterLayoutChange)
-            IndicatorStateChanged?.Invoke(_lastLangCode, _lastLang, false, null);
-        else
-            PollForegroundState(forceUpdate: true);
+        PollForegroundState(forceUpdate: true);
     }
 
     private void ResetWordBufferSync()

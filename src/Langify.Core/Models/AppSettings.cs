@@ -70,7 +70,7 @@ public sealed class AppSettings
     public string SearchEngineUrl { get; set; } = "https://yandex.ru/search/?text={0}";
 
     // Indicator & Tray
-    public bool ShowFloatingIndicator { get; set; } = true;
+    public bool ShowFloatingIndicator { get; set; } = false;
     public bool HideIndicatorAfterLayoutChange { get; set; } = false;
     public bool FixFloatingIndicator { get; set; } = false;
     public double FloatingIndicatorX { get; set; } = -1;

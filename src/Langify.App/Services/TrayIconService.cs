@@ -12,7 +12,6 @@ public sealed class TrayIconService : IDisposable
     private readonly WinForms.ToolStripMenuItem _autoSwitchItem;
     private readonly WinForms.ToolStripMenuItem _soundsItem;
     private readonly WinForms.ToolStripMenuItem _diaryItem;
-    private readonly WinForms.ToolStripMenuItem _fixIndicatorItem;
     private readonly WinForms.ToolStripMenuItem _quickReplaceMenu;
     private System.Drawing.Icon? _currentIcon;
 
@@ -26,7 +25,6 @@ public sealed class TrayIconService : IDisposable
     public event Action? PasteUnformattedRequested;
     public event Action? ShowAutoReplaceListRequested;
     public event Action<AutoReplaceItem>? InsertAutoReplaceRequested;
-    public event Action? ToggleFixIndicatorRequested;
     public event Action? OpenSettingsRequested;
     public event Action? OpenLayoutsRequested;
     public event Action? OpenAboutRequested;
@@ -64,9 +62,6 @@ public sealed class TrayIconService : IDisposable
 
         _quickReplaceMenu = new WinForms.ToolStripMenuItem("Вставить автозамену");
 
-        _fixIndicatorItem = new WinForms.ToolStripMenuItem("Закрепить индикатор") { CheckOnClick = false };
-        _fixIndicatorItem.Click += (_, _) => ToggleFixIndicatorRequested?.Invoke();
-
         var settingsItem = new WinForms.ToolStripMenuItem("Настройки...");
         settingsItem.Font = new System.Drawing.Font(settingsItem.Font, System.Drawing.FontStyle.Bold);
         settingsItem.Click += (_, _) => OpenSettingsRequested?.Invoke();
@@ -98,7 +93,6 @@ public sealed class TrayIconService : IDisposable
             clipSub,
             autoRepItem,
             _quickReplaceMenu,
-            _fixIndicatorItem,
             new WinForms.ToolStripSeparator(),
             settingsItem,
             extraSub,
@@ -130,7 +124,6 @@ public sealed class TrayIconService : IDisposable
         _autoSwitchItem.Checked = settings.AutoSwitchEnabled;
         _soundsItem.Checked = settings.AllSoundsEnabled;
         _diaryItem.Checked = settings.EnableDiary;
-        _fixIndicatorItem.Checked = settings.FixFloatingIndicator;
 
         _quickReplaceMenu.Visible = settings.ShowAutoReplaceInTrayMenu;
         if (settings.ShowAutoReplaceInTrayMenu)

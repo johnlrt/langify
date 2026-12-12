@@ -11,7 +11,6 @@ public partial class App : Application
 {
     private Mutex? _singleInstanceMutex;
     private AppOrchestrator? _orchestrator;
-    private FloatingIndicatorWindow? _indicator;
     private SettingsWindow? _settingsWindow;
     private DiaryWindow? _diaryWindow;
     private ClipboardHistoryWindow? _clipHistoryWindow;
@@ -36,11 +35,6 @@ public partial class App : Application
         }
 
         _orchestrator = new AppOrchestrator(Dispatcher, headlessSmokeTest: false);
-        _indicator = new FloatingIndicatorWindow(_orchestrator);
-        _indicator.SettingsRequested += () => OpenSettings();
-
-        _orchestrator.IndicatorStateChanged += (code, _, visible, pt) =>
-            _indicator?.UpdateIndicator(code, visible, pt);
 
         _orchestrator.RuleSuggestionRequested += word =>
         {
@@ -152,10 +146,6 @@ public partial class App : Application
             aboutWin.Show();
             aboutWin.Close();
 
-            var ind = new FloatingIndicatorWindow(orch);
-            ind.UpdateIndicator("RU", visible: true, caretScreenPt: new System.Windows.Point(100, 100));
-            ind.Close();
-
             Console.WriteLine($"SMOKE_TEST_OK rules={orch.SwitchEngine.BuiltInRuleCount} translitEn={orch.TranslitEngine.EnToRuRules.Count} translitRu={orch.TranslitEngine.RuToEnRules.Count}");
             Shutdown(0);
         }
@@ -168,7 +158,6 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        _indicator?.Close();
         _orchestrator?.Dispose();
         _singleInstanceMutex?.Dispose();
         base.OnExit(e);

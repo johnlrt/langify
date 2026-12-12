@@ -128,8 +128,6 @@
                                     <CheckBox x:Name="ChkAutoSwitch" Content="Автопереключение" Margin="0,3" />
                                     <CheckBox x:Name="ChkShowTooltips" Content="Показывать всплывающие подсказки" Margin="0,3" />
                                     <Separator Margin="0,6" />
-                                    <CheckBox x:Name="ChkFloatingIndicator" Content="Показывать плавающий индикатор" Margin="0,3" />
-                                    <CheckBox x:Name="ChkHideIndicator" Content="Скрывать плавающий индикатор после смены раскладки" Margin="18,2,0,3" />
                                     <CheckBox x:Name="ChkTrayFlags" Content="Сделать значок в виде флагов стран" Margin="0,3" />
                                     <CheckBox x:Name="ChkFlagsColor" Content="Всегда показывать флаги в полную яркость" Margin="18,2,0,3" />
                                     <Separator Margin="0,6" />

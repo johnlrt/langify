@@ -85,8 +85,6 @@ public partial class SettingsWindow : Window
         ChkRunElevated.IsChecked = s.RunAtStartupElevated;
         ChkAutoSwitch.IsChecked = s.AutoSwitchEnabled;
         ChkShowTooltips.IsChecked = s.ShowTooltips;
-        ChkFloatingIndicator.IsChecked = s.ShowFloatingIndicator;
-        ChkHideIndicator.IsChecked = s.HideIndicatorAfterLayoutChange;
         ChkTrayFlags.IsChecked = s.ShowTrayFlags;
         ChkFlagsColor.IsChecked = s.ShowTrayFlagsAlwaysInColor;
         ChkFixAbbrev.IsChecked = s.FixAbbreviations;
@@ -226,8 +224,6 @@ public partial class SettingsWindow : Window
         s.RunAtStartupElevated = ChkRunElevated.IsChecked == true;
         s.AutoSwitchEnabled = ChkAutoSwitch.IsChecked == true;
         s.ShowTooltips = ChkShowTooltips.IsChecked == true;
-        s.ShowFloatingIndicator = ChkFloatingIndicator.IsChecked == true;
-        s.HideIndicatorAfterLayoutChange = ChkHideIndicator.IsChecked == true;
         s.ShowTrayFlags = ChkTrayFlags.IsChecked == true;
         s.ShowTrayFlagsAlwaysInColor = ChkFlagsColor.IsChecked == true;
         s.FixAbbreviations = ChkFixAbbrev.IsChecked == true;
