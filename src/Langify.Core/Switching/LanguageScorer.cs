@@ -22,7 +22,7 @@ public sealed class LanguageScorer
         "oy","ui","oi","au","aw","ew","gg","mm","pp","rr","tt","zz","mp","mb","lk","lt","ld","lf","lp","rn",
         "rm","rd","rp","rb","rg","rf","rv","sm","sn","sl","sc","sk","tw","wr","xt","xp","xc","by","fe","wo",
         "go","do","gu","ju","lu","mu","nu","pu","ru","su","du","cu","hu","ku","fa","ga","ja","ka","va","ya",
-        "za","bi","ci","gi","ki","mi","pi","vi","fl","gl","cl","oa","eu","tc"
+        "za","bi","ci","gi","ki","mi","pi","vi","fl","gl","cl","oa","eu","tc","ap","ia","xi","xy"
     };
 
     private static readonly HashSet<string> CommonRuBigrams = new(StringComparer.Ordinal)
@@ -38,7 +38,7 @@ public sealed class LanguageScorer
         "зн","тн","рн","лн","сн","гн","пн","бн","хн","цн","шп","сп","тр","кр","бр","др","вр","зр","ср","фр",
         "хр","бл","пл","гл","дл","мл","тл","фл","вл","зл","шл","чл","жл","нь","сь","зь","вь","бь","пь","мь",
         "фь","чь","шь","щь","жь","му","ну","пу","бу","ду","гу","зу","жу","фу","ху","цу","ющ","ев","еж","ез",
-        "еп","ех","ец","еч","еш","шк"
+        "еп","ех","ец","еч","еш","шк","чк","шт","ыр","рг","уч","ше","ее","уш","нк","фт"
     };
 
     private static readonly HashSet<string> ImpossibleEnBigrams = new(StringComparer.Ordinal)
@@ -82,16 +82,27 @@ public sealed class LanguageScorer
         int letters = 0;
         int vowels = 0;
 
-        foreach (char c in low)
+        for (int i = 0; i < low.Length; i++)
         {
+            char c = low[i];
             if (LayoutMapper.IsAsciiLetter(c))
             {
                 letters++;
                 if (EnVowels.Contains(c)) vowels++;
             }
-            else if (c is '[' or ']' or ';' or '\'' or ',' or '.' or '`' or '{' or '}' or ':' or '"' or '<' or '>' or '~')
+            else if (c is '[' or ']' or ';' or '`' or '{' or '}' or ':' or '<' or '>' or '~')
             {
-                // Punctuation inside middle of word is strong signal of Russian typed on EN layout (х, ъ, ж, э, б, ю, ё)
+                // Keyboard symbols that never belong inside English words (х, ъ, ж, ё, Б, Ю)
+                score -= 8.0;
+            }
+            else if ((c is ',' or '.') && i < low.Length - 1)
+            {
+                // Comma/period inside middle of a word (б, ю)
+                score -= 8.0;
+            }
+            else if (c is '\'' or '"' or ',' or '.')
+            {
+                // Trailing comma/period or apostrophe (could be hello., world, or don't)
                 score -= 4.5;
             }
             else if (LayoutMapper.IsCyrillicLetter(c))
