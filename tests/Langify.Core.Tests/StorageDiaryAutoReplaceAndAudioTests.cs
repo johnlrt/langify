@@ -175,6 +175,34 @@ public class StorageDiaryAutoReplaceAndAudioTests
     }
 
     [Fact]
+    public void SoundGenerator_GenerateMeow_ProducesValidDynamicSamplesAndRefreshesMarker()
+    {
+        var samples = SoundGenerator.GenerateMeow(540, 880, 470, 210, 0.42);
+        Assert.Equal(22050 * 210 / 1000, samples.Length);
+        short peak = samples.Max(s => (short)Math.Abs(s == short.MinValue ? short.MaxValue : s));
+        Assert.InRange(peak, (short)10000, (short)15000);
+
+        string dir = Path.Combine(Path.GetTempPath(), "langify_meow_" + Guid.NewGuid());
+        try
+        {
+            Directory.CreateDirectory(dir);
+            string switchPath = Path.Combine(dir, "switch.wav");
+            File.WriteAllBytes(switchPath, [1, 2, 3, 4]); // simulate old pre-meow wav
+
+            SoundGenerator.EnsureDefaultSounds(dir);
+
+            Assert.True(new FileInfo(switchPath).Length > 4000);
+            Assert.Equal("meow-v1", File.ReadAllText(Path.Combine(dir, ".langify-soundpack")).Trim());
+            Assert.True(AppSettings.CreateDefaultSounds()[SoundEventType.SwitchToRussian].Enabled);
+            Assert.True(AppSettings.CreateDefaultSounds()[SoundEventType.SwitchToEnglish].Enabled);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public void ClipboardHistoryStore_DeduplicatesAndCaps()
     {
         var store = new ClipboardHistoryStore();

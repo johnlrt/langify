@@ -254,6 +254,12 @@ public sealed class AppOrchestrator : IDisposable
                 if (_wordBuffer.Length > 0 && Settings.RestrictAfterManualLayoutChange)
                     _wordRestricted = true;
             }
+            if (lang is InputLanguage.Russian or InputLanguage.English)
+            {
+                SoundService.PlayEvent(Settings, lang == InputLanguage.Russian
+                    ? SoundEventType.SwitchToRussian
+                    : SoundEventType.SwitchToEnglish);
+            }
         }
 
         _lastLangCode = layoutInfo.ShortCode;
@@ -617,6 +623,13 @@ public sealed class AppOrchestrator : IDisposable
             case HotkeyAction.SwitchLayout:
                 _ignoreLangChangeUntilUtc = DateTime.UtcNow.AddMilliseconds(400);
                 LayoutService.CycleForegroundLayout(Settings);
+                var afterCycle = LayoutService.ClassifyLanguage(LayoutService.GetForegroundLayout(Settings), Settings);
+                if (afterCycle is InputLanguage.Russian or InputLanguage.English)
+                {
+                    SoundService.PlayEvent(Settings, afterCycle == InputLanguage.Russian
+                        ? SoundEventType.SwitchToRussian
+                        : SoundEventType.SwitchToEnglish);
+                }
                 PollForegroundState(forceUpdate: true);
                 break;
             case HotkeyAction.TransliterateSelection:
