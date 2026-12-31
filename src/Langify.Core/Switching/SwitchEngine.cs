@@ -281,7 +281,7 @@ public sealed class SwitchEngine
         if (ValidUrlLike.IsMatch(word) || ValidEmailLike.IsMatch(word))
             return NoSwitch();
 
-        if (dontConvertCapitals && IsAllCapsAbbreviation(word))
+        if (dontConvertCapitals && IsAbbreviation(word, isWordBoundary))
             return NoSwitch();
 
         if (detectPasswords && LooksLikePassword(word))
@@ -427,23 +427,72 @@ public sealed class SwitchEngine
     private static SwitchDecision NoSwitch(string reason = "") =>
         new(false, string.Empty, InputLanguage.Unknown, reason);
 
-    private static bool IsAllCapsAbbreviation(string word)
+    private static bool IsAbbreviation(string word, bool isWordBoundary)
     {
-        if (word.Length < 2 || word.Length > 6) return false;
+        if (word.Length < 2 || word.Length > 16) return false;
+
         int upperLetters = 0;
+        int lowerLetters = 0;
+        int leadingUpper = 0;
+        bool seenLower = false;
+        bool upperAfterLower = false;
+        bool inLeadingUpper = true;
+
         foreach (char c in word)
         {
             if (LayoutMapper.IsAsciiLetter(c) || LayoutMapper.IsCyrillicLetter(c))
             {
-                if (!char.IsUpper(c)) return false;
-                upperLetters++;
+                if (char.IsUpper(c))
+                {
+                    upperLetters++;
+                    if (seenLower)
+                        upperAfterLower = true;
+                    if (inLeadingUpper)
+                        leadingUpper++;
+                }
+                else
+                {
+                    lowerLetters++;
+                    seenLower = true;
+                    inLeadingUpper = false;
+                }
             }
-            else if (!char.IsDigit(c))
+            else if (char.IsDigit(c) || c == '-')
+            {
+                inLeadingUpper = false;
+            }
+            else
             {
                 return false;
             }
         }
-        return upperLetters >= 2;
+
+        if (upperLetters < 2)
+            return false;
+
+        // All-caps abbreviation (e.g. HTTP, СССР, WYSIWYG, ЦУДОРТРАНС, USB-C, LGBTQIA2)
+        if (lowerLetters == 0)
+            return true;
+
+        // Exclude accidental CapsLock inversion (1 leading lowercase followed by >= 4 uppercase letters,
+        // e.g. "пРИВЕТ", "hELLO") while still protecting short acronyms like "иРНК", "мРНК", "iOS", "mRNA".
+        if (lowerLetters == 1 && char.IsLower(word[0]) && upperLetters >= 4)
+            return false;
+
+        // Mid-word deferral for 2-leading-upper + 1-lower prefixes (e.g. "КУо" before "КУоАП"):
+        // wait for the next char or word boundary so mixed-case acronyms don't falsely switch mid-word,
+        // while 2-leading-upper typos like "ПРивет" / "GHbdtn" still resolve on the 4th char or boundary.
+        if (!isWordBoundary && leadingUpper == 2 && upperLetters == 2 && lowerLetters == 1)
+            return true;
+
+        // Mixed-case abbreviations:
+        // (a) uppercase letter after a lowercase letter (e.g. АдГ, АмГПГУ, КнАГТУ, КУоАП, УлГТУ, IaaS, PaaS, WiFi)
+        // (b) >= 3 uppercase letters and more uppercase than lowercase (e.g. ЗРДн, PCIe, NVMe)
+        // (c) starts with 3+ uppercase letters followed by lowercase suffix (e.g. РПГшка)
+        // Note: 2-leading-upper typos like "ПРивет" / "HEllo" return false so FixTwoUpperLetters still applies.
+        return upperAfterLower
+            || (upperLetters >= 3 && upperLetters > lowerLetters)
+            || leadingUpper >= 3;
     }
 
     private static bool LooksLikePassword(string word)

@@ -932,6 +932,179 @@ public class SwitchEngineTests
     }
 
     [Fact]
+    public void AppSettings_DefaultAbbreviationProtection_IsEnabled()
+    {
+        var settings = new AppSettings();
+        Assert.False(settings.FixAbbreviations);
+        Assert.True(settings.DontConvertCapitals);
+    }
+
+    [Theory]
+    [InlineData("АдГ", InputLanguage.Russian)]
+    [InlineData("АмГПГУ", InputLanguage.Russian)]
+    [InlineData("ЗРДн", InputLanguage.Russian)]
+    [InlineData("КнАГТУ", InputLanguage.Russian)]
+    [InlineData("КУоАП", InputLanguage.Russian)]
+    [InlineData("РПГшка", InputLanguage.Russian)]
+    [InlineData("УлГТУ", InputLanguage.Russian)]
+    [InlineData("БГАКФФД", InputLanguage.Russian)]
+    [InlineData("ВГИАХМЗ", InputLanguage.Russian)]
+    [InlineData("ВКНИИВОЛТ", InputLanguage.Russian)]
+    [InlineData("ЦУДОРТРАНС", InputLanguage.Russian)]
+    [InlineData("BATNEEC", InputLanguage.English)]
+    [InlineData("CANSOFCOM", InputLanguage.English)]
+    [InlineData("CENTCOM", InputLanguage.English)]
+    [InlineData("LGBTQIA2", InputLanguage.English)]
+    [InlineData("SOHCAHTOA", InputLanguage.English)]
+    [InlineData("USLANTFLT", InputLanguage.English)]
+    [InlineData("WYSIWYG", InputLanguage.English)]
+    [InlineData("YKINMKBYKIOK", InputLanguage.English)]
+    [InlineData("USB-A", InputLanguage.English)]
+    [InlineData("USB-C", InputLanguage.English)]
+    public void Abbreviations_MixedCaseAndLongAllCaps_NeverFalselySwitch(string abbreviation, InputLanguage lang)
+    {
+        var engine = CreateEngine();
+        for (int len = 1; len <= abbreviation.Length; len++)
+        {
+            string prefix = abbreviation[..len];
+            var decMid = engine.EvaluateWord(prefix, lang, isWordBoundary: false, dontConvertCapitals: true);
+            Assert.False(decMid.ShouldSwitch,
+                $"False mid-word switch on '{prefix}' (from '{abbreviation}'): converted='{decMid.ConvertedText}', reason='{decMid.Reason}'");
+        }
+
+        var decEnd = engine.EvaluateWord(abbreviation, lang, isWordBoundary: true, dontConvertCapitals: true);
+        Assert.False(decEnd.ShouldSwitch,
+            $"False boundary switch on '{abbreviation}': converted='{decEnd.ConvertedText}', reason='{decEnd.Reason}'");
+    }
+
+    [Fact]
+    public void AbbreviationProtection_NonRegression_TyposAndNormalWordsStillWork()
+    {
+        var engine = CreateEngine();
+        var correction = new Langify.Core.Corrections.TypingCorrectionEngine();
+
+        // 2-leading-upper typo ("ПРивет") and inverted CapsLock ("пРИВЕТ")
+        Assert.Equal("Привет", correction.TryFixTwoUpperLetters("ПРивет"));
+        Assert.Equal("Привет", correction.TryFixInvertedCase("пРИВЕТ"));
+        Assert.False(engine.EvaluateWord("ПРивет", InputLanguage.Russian, isWordBoundary: true, dontConvertCapitals: true).ShouldSwitch);
+        Assert.False(engine.EvaluateWord("пРИВЕТ", InputLanguage.Russian, isWordBoundary: true, dontConvertCapitals: true).ShouldSwitch);
+
+        var decTwoUpperWrongLayout = engine.EvaluateWord("GHbdtn", InputLanguage.English, isWordBoundary: true, dontConvertCapitals: true);
+        Assert.True(decTwoUpperWrongLayout.ShouldSwitch, $"Expected 'GHbdtn' to switch, got reason='{decTwoUpperWrongLayout.Reason}'");
+        Assert.Equal("ПРивет", decTwoUpperWrongLayout.ConvertedText);
+
+        var decInvertedWrongLayout = engine.EvaluateWord("gHBDTN", InputLanguage.English, isWordBoundary: true, dontConvertCapitals: true);
+        Assert.True(decInvertedWrongLayout.ShouldSwitch, $"Expected 'gHBDTN' to switch, got reason='{decInvertedWrongLayout.Reason}'");
+        Assert.Equal("пРИВЕТ", decInvertedWrongLayout.ConvertedText);
+
+        // Normal Title Case ("Ghbdtn" -> "Привет")
+        var decTitle = engine.EvaluateWord("Ghbdtn", InputLanguage.English, isWordBoundary: true, dontConvertCapitals: true);
+        Assert.True(decTitle.ShouldSwitch, $"Expected 'Ghbdtn' to switch, got reason='{decTitle.Reason}'");
+        Assert.Equal("Привет", decTitle.ConvertedText);
+
+        // Existing words ("ghbdtn", "руддщ")
+        var decRu = engine.EvaluateWord("ghbdtn", InputLanguage.English, isWordBoundary: true, dontConvertCapitals: true);
+        Assert.True(decRu.ShouldSwitch, $"Expected 'ghbdtn' to switch, got reason='{decRu.Reason}'");
+        Assert.Equal("привет", decRu.ConvertedText);
+
+        var decEn = engine.EvaluateWord("руддщ", InputLanguage.Russian, isWordBoundary: true, dontConvertCapitals: true);
+        Assert.True(decEn.ShouldSwitch, $"Expected 'руддщ' to switch, got reason='{decEn.Reason}'");
+        Assert.Equal("hello", decEn.ConvertedText);
+    }
+
+    [Fact]
+    public void ExternalAbbreviations20000File_ZeroFalsePositives()
+    {
+        string path = @"C:\Users\Revan\.gemini\antigravity\brain\c48153b6-c328-4cfe-acad-fffe3b746d9f\.user_uploaded\media_1798703149314_4b13a47f.txt";
+        if (!File.Exists(path)) return;
+
+        var engine = CreateEngine();
+        bool dontConvertCapitals = !new AppSettings().FixAbbreviations;
+
+        var ruAbbrevs = new List<string>(10000);
+        var enAbbrevs = new List<string>(10000);
+        int section = 0; // 1 = RU, 2 = EN
+
+        foreach (string rawLine in File.ReadLines(path, Encoding.UTF8))
+        {
+            string line = rawLine.Trim().TrimStart('\uFEFF');
+            if (string.IsNullOrEmpty(line)) continue;
+            if (line.StartsWith("РУССКИЕ СОКРАЩЕНИЯ", StringComparison.OrdinalIgnoreCase))
+            {
+                section = 1;
+                continue;
+            }
+            if (line.StartsWith("ENGLISH ABBREVIATIONS", StringComparison.OrdinalIgnoreCase))
+            {
+                section = 2;
+                continue;
+            }
+            if (line.StartsWith("Источники", StringComparison.OrdinalIgnoreCase) ||
+                line.StartsWith("Sources", StringComparison.OrdinalIgnoreCase))
+            {
+                break;
+            }
+
+            if (section == 1) ruAbbrevs.Add(line);
+            else if (section == 2) enAbbrevs.Add(line);
+        }
+
+        Assert.Equal(10000, ruAbbrevs.Count);
+        Assert.Equal(10000, enAbbrevs.Count);
+
+        var ruFalsePositives = new List<string>();
+        foreach (string abbr in ruAbbrevs)
+        {
+            bool fp = false;
+            for (int len = 1; len <= abbr.Length; len++)
+            {
+                string prefix = abbr[..len];
+                var decMid = engine.EvaluateWord(prefix, InputLanguage.Russian, isWordBoundary: false, dontConvertCapitals: dontConvertCapitals);
+                if (decMid.ShouldSwitch)
+                {
+                    ruFalsePositives.Add($"{abbr} [mid:{prefix} -> {decMid.ConvertedText} ({decMid.Reason})]");
+                    fp = true;
+                    break;
+                }
+            }
+            if (!fp)
+            {
+                var decEnd = engine.EvaluateWord(abbr, InputLanguage.Russian, isWordBoundary: true, dontConvertCapitals: dontConvertCapitals);
+                if (decEnd.ShouldSwitch)
+                    ruFalsePositives.Add($"{abbr} [end -> {decEnd.ConvertedText} ({decEnd.Reason})]");
+            }
+        }
+
+        var enFalsePositives = new List<string>();
+        foreach (string abbr in enAbbrevs)
+        {
+            bool fp = false;
+            for (int len = 1; len <= abbr.Length; len++)
+            {
+                string prefix = abbr[..len];
+                var decMid = engine.EvaluateWord(prefix, InputLanguage.English, isWordBoundary: false, dontConvertCapitals: dontConvertCapitals);
+                if (decMid.ShouldSwitch)
+                {
+                    enFalsePositives.Add($"{abbr} [mid:{prefix} -> {decMid.ConvertedText} ({decMid.Reason})]");
+                    fp = true;
+                    break;
+                }
+            }
+            if (!fp)
+            {
+                var decEnd = engine.EvaluateWord(abbr, InputLanguage.English, isWordBoundary: true, dontConvertCapitals: dontConvertCapitals);
+                if (decEnd.ShouldSwitch)
+                    enFalsePositives.Add($"{abbr} [end -> {decEnd.ConvertedText} ({decEnd.Reason})]");
+            }
+        }
+
+        Assert.True(ruFalsePositives.Count == 0,
+            $"RU false positives: {ruFalsePositives.Count}/10000. First 30: {string.Join(", ", ruFalsePositives.Take(30))}");
+        Assert.True(enFalsePositives.Count == 0,
+            $"EN false positives: {enFalsePositives.Count}/10000. First 30: {string.Join(", ", enFalsePositives.Take(30))}");
+    }
+
+    [Fact]
     public void Performance_Evaluates100WordsUnder50Ms()
     {
         var engine = CreateEngine();

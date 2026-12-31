@@ -83,7 +83,7 @@ public sealed class AppSettings
     // Typing Corrections
     public bool FixTwoUpperLetters { get; set; } = true;
     public bool FixInvertedCase { get; set; } = true;
-    public bool FixAbbreviations { get; set; } = true;
+    public bool FixAbbreviations { get; set; } = false;
     public bool DontConvertCapitals { get; set; } = true;
     public bool DisableCapsLock { get; set; } = false;
     public bool ScrollAsCaps { get; set; } = false;

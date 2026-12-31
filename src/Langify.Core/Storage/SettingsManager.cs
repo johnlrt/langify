@@ -87,7 +87,7 @@ public sealed class SettingsManager
 
                 FixTwoUpperLetters = ReadBool(root, "FixTwoUpperLetters", true),
                 FixInvertedCase = ReadBool(root, "FixInvertedCase", true),
-                FixAbbreviations = ReadBool(root, "FixAbbreviations", true),
+                FixAbbreviations = ReadBool(root, "FixAbbreviations", false),
                 DontConvertCapitals = ReadBool(root, "DontConvertCapitals", true),
                 DisableCapsLock = ReadBool(root, "DisableCapsLock", false),
                 ScrollAsCaps = ReadBool(root, "ScrollAsCaps", false),
